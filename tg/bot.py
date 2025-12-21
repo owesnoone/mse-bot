@@ -1,3 +1,4 @@
+# tg/bot.py
 from __future__ import annotations
 from aiogram import Bot
 

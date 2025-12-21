@@ -1,32 +1,202 @@
+# =========================
+# GLOBAL / TELEGRAM
+# =========================
 telegram:
-  token: "PUT_TELEGRAM_BOT_TOKEN_HERE"
+  token: "YOUR_TOKEN"
   chat_id: 0
 
+# =========================
+# EXCHANGE
+# =========================
 exchange:
   name: "binance"
   use_keys: false
   api_key: ""
   api_secret: ""
 
+# =========================
+# MARKET / DATA
+# =========================
 market:
-  symbols: ["BTC/USDT"]
+  symbols: ["BTC/USDT", "ETH/USDT"]
   htf: "1h"
+  mtf: "15m"
   ltf: "5m"
   ohlcv_limit: 300
 
+# =========================
+# ENGINE (GATE / FSM)
+# =========================
 engine:
-  poll_seconds: 15
-  min_confidence_to_alert: 40
-  alert_on_state_change: false
+  poll_seconds: 20
+  min_confidence: 55
+  allow_states_gate:
+    ["TREND_UP", "TREND_DOWN", "PULLBACK_UP", "PULLBACK_DOWN"]
 
-debug:
-  log_csv: false
-  csv_path: "logs/mse.csv"
+# =========================
+# ACCOUNT / CAPITAL
+# =========================
+account:
+  # Approx equity used by capital engine & replay
+  balance: 1000
 
+# =========================
+# EXECUTION
+# =========================
+execution:
+  # OBSERVE | SHADOW | PAPER | LIVE
+  mode: "PAPER"
+
+  # LIVE safety latch (must be true to open real trades)
+  live_armed: false
+
+  # realism knobs (used in SHADOW / PAPER / LIVE)
+  simulate_fees_bps: 3.0
+  simulate_slippage_bps: 1.0
+
+  # Optional: allow OPEN only within these UTC hours (CLOSE always allowed)
+  # allowed_hours_utc: [8, 23]
+
+# =========================
+# EXIT LOGIC (PRIORITY 1)
+# =========================
+exit:
+  # MFE lock: once reached, negative CLOSE is forbidden
+  x_mfe_lock_r: 0.6
+
+  # minimal allowed exit R after lock (0 = BE)
+  min_exit_r: 0.0
+
+  # BE buffer expressed in R (fees + slippage if needed)
+  be_buffer_r: 0.0
+
+  # SOFT invalidation requirements
+  soft_hits_required: 2
+
+  # forbid CLOSE (except HARD) before N LTF bars
+  min_bars_after_entry: 4
+
+  # TIME EXIT
+  time_exit_bars: 120
+  time_exit_only_if_mfe_lt_r: 0.6
+
+# =========================
+# RUNNER (SECOND LEG)
+# =========================
+runner:
+  enabled: true
+
+  # fraction closed at TP1
+  tp1_fraction: 0.6
+
+  # remaining fraction held as runner
+  runner_fraction: 0.4
+
+  # runner ignores SOFT weakening
+  runner_close_soft: false
+
+  # very late exit for runner
+  runner_time_exit_bars: 240
+
+# =========================
+# RISK / KILL-SWITCH
+# =========================
+risk:
+  state_path: "logs/risk_state.json"
+
+  # hard stops
+  max_consecutive_sl: 2
+  daily_dd_limit_pct: 2.5
+  cooldown_minutes_after_loss: 30
+
+  # sizing limits
+  max_risk_per_trade_pct: 0.5
+
+  # anti-overtrading
+  max_trades_per_day: 3
+
+# =========================
+# TIME RULES (TRADE-LEVEL)
+# =========================
+time_rules:
+  # does NOT kill scenario, only trade
+  max_ready_minutes: 10
+  max_trade_minutes: 240
+  cooldown_minutes: 30
+
+# =========================
+# TRADE STATE
+# =========================
+trade_state_path: "logs/trade_state.json"
+
+# =========================
+# CORRELATION / EXPOSURE
+# =========================
+correlated_groups:
+  - ["BTC/USDT", "ETH/USDT"]
+
+# =========================
+# DERIVATIVE FEATURES (OPTIONAL)
+# =========================
 derivatives:
-  provider: "binance_usdm"
-  symbol_map: "auto"
   oi_tf: "5m"
   oi_limit: 200
   funding_limit: 200
   z_window: 120
+
+# =========================
+# OUTCOME TRACKER (PAPER / SHADOW)
+# =========================
+outcome_tracker:
+  enabled: true
+  poll_seconds: 60
+
+  # how far ahead to evaluate outcomes on LTF
+  lookahead_bars_ltf: 600
+
+  # evaluate every N bars
+  check_every_bars: 3
+
+  # expire decisions after N hours
+  expire_after_hours: 48
+
+  # cap on exchange fetch for outcomes
+  max_fetch_bars: 3000
+
+  # keep CSV small
+  write_active_snapshots: false
+  snapshot_every_bars: 24
+
+  auto_close_on_hit_paper: true
+  auto_close_on_hit_live: false
+
+  outcome_log_path: "logs/outcome_log.csv"
+  trade_state_path: "logs/trade_state.json"
+
+# =========================
+# REPLAY / REGRESSION
+# =========================
+replay:
+  cache_root: "data_cache/ohlcv"
+  bar_fill_policy: "worst"   # worst | best
+
+regress:
+  enabled: true
+  epochs:
+    - name: "trend_2020_2021"
+      from: "2020-01-01"
+      to: "2021-12-31"
+    - name: "chop_2022"
+      from: "2022-01-01"
+      to: "2022-12-31"
+    - name: "mixed_2023_2024"
+      from: "2023-01-01"
+      to: "2024-12-31"
+
+# =========================
+# DEBUG / LOGS
+# =========================
+debug:
+  decision_log_path: "logs/decision_log.csv"
+  outcome_log_path: "logs/outcome_log.csv"
+  scenario_log_path: "logs/scenario_log.csv"

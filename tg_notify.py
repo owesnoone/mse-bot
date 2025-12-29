@@ -2,6 +2,7 @@ import asyncio
 import yaml
 import time
 import os
+import json
 from aiogram import Bot
 from pathlib import Path
 
@@ -33,6 +34,34 @@ class TGNotifier:
         self.last_heartbeat = 0
         self.alert_dedupe = {}  # key -> last_ts
         self.pinned_message_id = None  # Track pinned message for LIVE_SESSION_STARTED (per spec 1.5)
+    
+    def _get_run_id_from_runtime(self) -> str:
+        """Get run_id from runtime metadata files."""
+        # Try stack_meta.json first
+        try:
+            stack_meta_path = Path.cwd() / 'runtime' / 'stack_meta.json'
+            if stack_meta_path.exists():
+                with open(stack_meta_path) as f:
+                    stack_meta = json.load(f)
+                    run_id = stack_meta.get('run_id')
+                    if run_id:
+                        return run_id
+        except Exception:
+            pass
+        
+        # Fallback to run_meta.json
+        try:
+            run_meta_path = Path.cwd() / 'runtime' / 'run_meta.json'
+            if run_meta_path.exists():
+                with open(run_meta_path) as f:
+                    run_meta = json.load(f)
+                    run_id = run_meta.get('run_id')
+                    if run_id:
+                        return run_id
+        except Exception:
+            pass
+        
+        return 'UNKNOWN'
 
     async def _send_message(self, text, pin=False):
         if not self.enabled:
@@ -101,7 +130,12 @@ class TGNotifier:
         if key in self.alert_dedupe and now - self.alert_dedupe[key] < 300:  # 5 min
             return
         self.alert_dedupe[key] = now
-        run_id = payload.get('run_id', '')
+        
+        # Ensure run_id is always set
+        run_id = payload.get('run_id')
+        if not run_id:
+            run_id = self._get_run_id_from_runtime()
+        
         sym = payload.get('symbol', '')
         details = payload.get('details', '')
         

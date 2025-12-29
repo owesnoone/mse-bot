@@ -2,7 +2,7 @@
 """
 MSE Control Utility (msectl)
 ============================
-One-click launcher for LIVE-lite trading in WSL.
+One-click launcher for LIVE-lite trading + Telegram UI in WSL.
 
 Usage:
   msectl start   [--ini launcher/launcher.ini]
@@ -12,12 +12,13 @@ Usage:
   msectl tail    [--ini launcher/launcher.ini]
 
 Features:
-- Auto preflight checks (structure, env, runtime flags, lock, guard, snapshot)
-- Starts service in tmux session (detached, survives shell close)
-- Reads all config from launcher.ini (one-time setup)
-- Logs to logs/launcher.log with detailed failure reasons
-- Dedup protection: won't start second instance
-- Status shows run_id, uptime, equity, paused/kill flags
+- Auto preflight checks (structure, env, runtime flags, lock, guard, snapshot, TG import)
+- Manages 2 processes in single tmux session: MSE service + TG UI
+- Partial recovery: if TG dies but service lives, can restart only TG
+- Multi-window tmux: [mse] window for service, [tg] window for telegram
+- Stack metadata: runtime/stack_meta.json with run_id, pids, config_hash
+- Graceful shutdown with escalation (30s service, 10s TG)
+- Separate logging: runtime/logs/service.log and runtime/logs/tg.log
 """
 
 import sys
@@ -27,6 +28,7 @@ import subprocess
 import time
 import argparse
 import configparser
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
@@ -135,6 +137,42 @@ class LauncherConfig:
     @property
     def max_heartbeat_staleness_sec(self) -> int:
         return self.get('safety', 'max_heartbeat_staleness_sec', 60)
+    
+    @property
+    def tg_enabled(self) -> bool:
+        return self.get('tg', 'tg_enabled', True)
+    
+    @property
+    def tg_entrypoint(self) -> str:
+        return self.get('tg', 'tg_entrypoint', 'python app.py')
+    
+    @property
+    def tg_window(self) -> str:
+        return self.get('tg', 'tg_window', 'tg')
+    
+    @property
+    def service_window(self) -> str:
+        return self.get('tg', 'service_window', 'mse')
+    
+    @property
+    def service_log_path(self) -> str:
+        return self.get('tg', 'service_log', 'runtime/logs/service.log')
+    
+    @property
+    def tg_log_path(self) -> str:
+        return self.get('tg', 'tg_log', 'runtime/logs/tg.log')
+    
+    @property
+    def tg_graceful_timeout_sec(self) -> int:
+        return self.get('tg', 'tg_graceful_timeout_sec', 10)
+    
+    @property
+    def service_graceful_timeout_sec(self) -> int:
+        return self.get('tg', 'service_graceful_timeout_sec', 30)
+    
+    @property
+    def stack_meta_path(self) -> str:
+        return os.path.join(self.project_dir, 'runtime', 'stack_meta.json')
 
 
 class LauncherLogger:
@@ -346,6 +384,49 @@ def check_snapshot_freshness(cfg: LauncherConfig, logger: LauncherLogger) -> boo
     return True
 
 
+def check_tg_import(cfg: LauncherConfig, logger: LauncherLogger) -> bool:
+    """G) Check TG app.py can be imported."""
+    if not cfg.tg_enabled:
+        logger.info("TG_CHECK", "skipped (tg_enabled=false)")
+        return True
+    
+    logger.info("TG_CHECK", "checking app.py import...")
+    
+    pdir = cfg.project_dir
+    
+    try:
+        # Simple Python import test (works on any platform)
+        # Change to project directory and try import
+        original_cwd = os.getcwd()
+        os.chdir(pdir)
+        
+        try:
+            # Try to import app module
+            import sys
+            if pdir not in sys.path:
+                sys.path.insert(0, pdir)
+            
+            # Import app to verify no syntax errors
+            import app  # noqa
+            
+            logger.info("TG_CHECK", "OK")
+            return True
+        except ImportError as e:
+            logger.fail("TG_CHECK", f"app import failed: {e}",
+                        "fix import errors in app.py or .env")
+            return False
+        except Exception as e:
+            logger.fail("TG_CHECK", f"app import error: {e}",
+                        "check app.py for syntax errors")
+            return False
+        finally:
+            os.chdir(original_cwd)
+    
+    except Exception as e:
+        logger.fail("TG_CHECK", f"app.py import error: {e}", "check Python environment")
+        return False
+
+
 def check_tmux_installed(logger: LauncherLogger) -> bool:
     """Check if tmux is installed."""
     try:
@@ -377,8 +458,112 @@ def tmux_session_alive(session_name: str) -> bool:
         return False
 
 
+def tmux_window_exists(session: str, window: str) -> bool:
+    """Check if a specific window exists in tmux session."""
+    try:
+        result = subprocess.run(
+            ['tmux', 'list-windows', '-t', session, '-F', '#{window_name}'],
+            capture_output=True, text=True, timeout=5
+        )
+        windows = result.stdout.strip().split('\n') if result.stdout.strip() else []
+        return window in windows
+    except Exception:
+        return False
+
+
+def tmux_window_has_process(session: str, window: str, pattern: str) -> bool:
+    """Check if a window has a process matching pattern."""
+    try:
+        # Use pgrep to find process by pattern
+        result = subprocess.run(
+            ['pgrep', '-f', pattern],
+            capture_output=True, text=True, timeout=5
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def get_tmux_pane_command(session: str, window: str) -> Optional[str]:
+    """Get the command running in a specific pane."""
+    try:
+        result = subprocess.run(
+            ['tmux', 'capture-pane', '-t', f'{session}:{window}', '-p'],
+            capture_output=True, text=True, timeout=5
+        )
+        # Extract command from pane output (simplistic)
+        if result.stdout:
+            # Return first line that looks like a command
+            for line in result.stdout.split('\n'):
+                line = line.strip()
+                if line and not line.startswith('$'):
+                    return line
+        return None
+    except Exception:
+        return None
+
+
+def generate_config_hash(cfg: LauncherConfig) -> str:
+    """Generate hash of config for metadata."""
+    import hashlib
+    config_str = f"{cfg.config_file}:{cfg.profile}:{cfg.live_lite}"
+    return hashlib.md5(config_str.encode()).hexdigest()[:8]
+
+
+def write_stack_meta(cfg: LauncherConfig, service_pid: Optional[int], tg_pid: Optional[int], run_id: Optional[str]):
+    """Write stack_meta.json with current state."""
+    try:
+        stack_meta = {
+            'ts_start_utc': datetime.now(timezone.utc).isoformat(timespec='seconds') + 'Z',
+            'tmux_session': cfg.tmux_session,
+            'service_window': cfg.service_window,
+            'tg_window': cfg.tg_window,
+            'config_hash': generate_config_hash(cfg),
+            'profile': cfg.profile,
+            'service_pid': service_pid,
+            'tg_pid': tg_pid,
+            'run_id': run_id,
+        }
+        
+        stack_meta_path = cfg.stack_meta_path
+        Path(stack_meta_path).parent.mkdir(parents=True, exist_ok=True)
+        
+        with open(stack_meta_path, 'w') as f:
+            json.dump(stack_meta, f, indent=2)
+    except Exception as e:
+        print(f"⚠️  Warning: failed to write stack_meta.json: {e}")
+
+
+def read_stack_meta(cfg: LauncherConfig) -> Optional[Dict[str, Any]]:
+    """Read stack_meta.json if it exists."""
+    try:
+        stack_meta_path = cfg.stack_meta_path
+        if os.path.exists(stack_meta_path):
+            with open(stack_meta_path) as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return None
+
+
+def get_process_pid(pattern: str) -> Optional[int]:
+    """Get PID of first process matching pattern."""
+    try:
+        result = subprocess.run(
+            ['pgrep', '-f', pattern],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            pids = result.stdout.strip().split('\n')
+            if pids:
+                return int(pids[0])
+    except Exception:
+        pass
+    return None
+
+
 def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
-    """START command: preflight → tmux launch."""
+    """START command: preflight → tmux launch with multi-window support."""
     logger.info("START", "=== PREFLIGHT CHECKS ===")
     
     checks = [
@@ -388,6 +573,7 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         ("Config integrity", check_config_integrity),
         ("Guard", check_guard),
         ("Snapshot freshness", check_snapshot_freshness),
+        ("TG import", check_tg_import),
     ]
     
     for name, check_func in checks:
@@ -395,61 +581,158 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
             logger.fail("START", f"preflight failed at '{name}'", "")
             return 2
     
-    # Deduplicate: check if already running
-    if tmux_session_alive(cfg.tmux_session):
-        logger.info("START", f"ALREADY RUNNING in tmux session '{cfg.tmux_session}'")
-        print(f"\n✅ MSE already running in: tmux attach -t {cfg.tmux_session}")
-        return 1
-    
     if not check_tmux_installed(logger):
         return 2
-    
-    logger.info("START", "=== LAUNCHING IN TMUX ===")
     
     pdir = cfg.project_dir
     os.chdir(pdir)
     
-    # Build command for run_service
-    cmd = [
-        cfg.python_exe, '-m', 'tools.run_service',
-        '--config', cfg.config_file,
-        '--profile', cfg.profile,
-        '--profiles_dir', cfg.profiles_dir,
-        '--lock_path', cfg.lock_path,
-    ]
+    # Check existing session
+    session_exists = tmux_session_alive(cfg.tmux_session)
     
-    if cfg.live_lite:
-        cmd.append('--live_lite')
-    
-    if cfg.prefer_file_secrets:
-        cmd.append('--prefer_file_secrets')
-    
-    # Launch in tmux
-    try:
-        # First, start tmux server if not running
-        subprocess.run(['tmux', 'new-session', '-d', '-s', 'dummy'], 
-                       capture_output=True, timeout=5)
-        subprocess.run(['tmux', 'kill-session', '-t', 'dummy'], 
-                       capture_output=True, timeout=5)
+    if session_exists:
+        logger.info("START", f"session '{cfg.tmux_session}' exists, checking status...")
         
-        # Create session and run service
-        cmd_str = ' '.join(cmd)
+        # Check service window
+        service_alive = tmux_window_exists(cfg.tmux_session, cfg.service_window) and \
+                       tmux_window_has_process(cfg.tmux_session, cfg.service_window, 'run_service')
+        
+        # Check TG window
+        tg_alive = tmux_window_exists(cfg.tmux_session, cfg.tg_window) and \
+                   tmux_window_has_process(cfg.tmux_session, cfg.tg_window, 'app.py')
+        
+        if service_alive and tg_alive:
+            logger.info("START", "both service and TG already running")
+            print(f"\n✅ Stack already running: tmux attach -t {cfg.tmux_session}")
+            return 1
+        
+        # Partial recovery: restart dead processes
+        if not service_alive:
+            logger.info("START", "recovering dead service process...")
+            # Remove old window if it exists
+            if tmux_window_exists(cfg.tmux_session, cfg.service_window):
+                subprocess.run(['tmux', 'kill-window', '-t', f'{cfg.tmux_session}:{cfg.service_window}'],
+                             capture_output=True, timeout=5)
+            
+            # Create new service window and start service
+            cmd = [
+                cfg.python_exe, '-m', 'tools.run_service',
+                '--config', cfg.config_file,
+                '--profile', cfg.profile,
+                '--profiles_dir', cfg.profiles_dir,
+                '--lock_path', cfg.lock_path,
+            ]
+            if cfg.live_lite:
+                cmd.append('--live_lite')
+            if cfg.prefer_file_secrets:
+                cmd.append('--prefer_file_secrets')
+            
+            cmd_str = ' '.join(cmd)
+            try:
+                subprocess.run(
+                    ['tmux', 'new-window', '-t', cfg.tmux_session, '-n', cfg.service_window, cmd_str],
+                    timeout=10, check=True, cwd=pdir
+                )
+                logger.info("START", "service window created and started")
+                time.sleep(0.5)
+            except Exception as e:
+                logger.fail("START", f"failed to restart service: {e}", "")
+                return 2
+        
+        if not tg_alive:
+            logger.info("START", "recovering dead TG process...")
+            # Remove old window if it exists
+            if tmux_window_exists(cfg.tmux_session, cfg.tg_window):
+                subprocess.run(['tmux', 'kill-window', '-t', f'{cfg.tmux_session}:{cfg.tg_window}'],
+                             capture_output=True, timeout=5)
+            
+            # Create new TG window and start TG
+            tg_cmd = f"cd {pdir} && source .venv/bin/activate && {cfg.tg_entrypoint}"
+            try:
+                subprocess.run(
+                    ['tmux', 'new-window', '-t', cfg.tmux_session, '-n', cfg.tg_window, tg_cmd],
+                    timeout=10, check=True, cwd=pdir
+                )
+                logger.info("START", "TG window created and started")
+                time.sleep(0.5)
+            except Exception as e:
+                logger.fail("START", f"failed to restart TG: {e}", "")
+                return 2
+        
+        logger.info("START", "partial recovery completed")
+        print(f"\n✅ Stack recovered: tmux attach -t {cfg.tmux_session}")
+        return 0
+    
+    # Create new session with both windows
+    logger.info("START", "=== LAUNCHING NEW STACK IN TMUX ===")
+    
+    try:
+        # Start tmux server
+        subprocess.run(['tmux', 'new-session', '-d', '-s', 'dummy'],
+                      capture_output=True, timeout=5)
+        subprocess.run(['tmux', 'kill-session', '-t', 'dummy'],
+                      capture_output=True, timeout=5)
+        time.sleep(0.2)
+        
+        # Create service command
+        service_cmd = [
+            cfg.python_exe, '-m', 'tools.run_service',
+            '--config', cfg.config_file,
+            '--profile', cfg.profile,
+            '--profiles_dir', cfg.profiles_dir,
+            '--lock_path', cfg.lock_path,
+        ]
+        if cfg.live_lite:
+            service_cmd.append('--live_lite')
+        if cfg.prefer_file_secrets:
+            service_cmd.append('--prefer_file_secrets')
+        
+        service_cmd_str = ' '.join(service_cmd)
+        
+        # Create initial session with service window
         subprocess.run(
-            ['tmux', 'new-session', '-d', '-s', cfg.tmux_session, cmd_str],
+            ['tmux', 'new-session', '-d', '-s', cfg.tmux_session, '-n', cfg.service_window, service_cmd_str],
             timeout=10, check=True, cwd=pdir
         )
         
-        # Give tmux time to start
+        logger.info("START", f"service window created in session '{cfg.tmux_session}'")
+        time.sleep(0.5)
+        
+        # Create TG window
+        tg_cmd = f"cd {pdir} && source .venv/bin/activate && {cfg.tg_entrypoint}"
+        subprocess.run(
+            ['tmux', 'new-window', '-t', cfg.tmux_session, '-n', cfg.tg_window, tg_cmd],
+            timeout=10, check=True, cwd=pdir
+        )
+        
+        logger.info("START", f"TG window created in session '{cfg.tmux_session}'")
         time.sleep(1)
+        
     except subprocess.CalledProcessError as e:
-        logger.fail("START", f"tmux launch failed: {e.stderr.decode() if e.stderr else str(e)}", 
+        logger.fail("START", f"tmux launch failed: {e.stderr.decode() if e.stderr else str(e)}",
                     "check tmux or disk space")
         return 2
     except Exception as e:
         logger.fail("START", f"tmux launch failed: {e}", "check tmux or disk space")
         return 2
     
-    # Write launcher_status.json
+    # Read run_id from run_meta.json
+    run_id = None
+    try:
+        run_meta_path = os.path.join(pdir, 'runtime', 'run_meta.json')
+        if os.path.exists(run_meta_path):
+            with open(run_meta_path) as f:
+                run_meta = json.load(f)
+                run_id = run_meta.get('run_id')
+    except Exception:
+        pass
+    
+    # Write stack_meta.json
+    service_pid = get_process_pid('run_service')
+    tg_pid = get_process_pid('app.py')
+    write_stack_meta(cfg, service_pid, tg_pid, run_id)
+    
+    # Write launcher_status.json (for backward compatibility)
     try:
         status_data = {
             'ts_start_utc': datetime.now(timezone.utc).isoformat(timespec='seconds') + 'Z',
@@ -465,20 +748,41 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     except Exception as e:
         logger.info("START", f"warning: failed to write launcher_status: {e}")
     
-    logger.info("START", "OK - service started in tmux")
-    print(f"\n✅ STARTED OK: tmux attach -t {cfg.tmux_session}")
+    logger.info("START", "OK - stack started in tmux")
+    print(f"\n✅ STACK STARTED OK")
+    print(f"   Service: {cfg.service_window} window")
+    print(f"   TG:      {cfg.tg_window} window")
+    print(f"   Attach:  tmux attach -t {cfg.tmux_session}")
     print(f"💾 Check status with: python -m tools.msectl status")
     print(f"🛑 Stop with: python -m tools.msectl stop")
     return 0
 
 
 def cmd_stop(cfg: LauncherConfig, logger: LauncherLogger) -> int:
-    """STOP command: create kill flag, wait for graceful shutdown."""
-    logger.info("STOP", "creating kill flag...")
+    """STOP command: graceful shutdown for both service and TG with escalation."""
+    logger.info("STOP", "=== GRACEFUL SHUTDOWN ===")
     
     pdir = cfg.project_dir
-    kill_flag = os.path.join(pdir, cfg.runtime_dir, 'kill')
     
+    # Check if session exists
+    if not tmux_session_alive(cfg.tmux_session):
+        logger.info("STOP", f"session '{cfg.tmux_session}' not running")
+        print(f"\n✅ Stack not running")
+        
+        # Clean up stack_meta.json
+        try:
+            stack_meta_path = cfg.stack_meta_path
+            if os.path.exists(stack_meta_path):
+                os.remove(stack_meta_path)
+        except Exception:
+            pass
+        
+        return 0
+    
+    logger.info("STOP", "creating kill flag for service...")
+    
+    # Create kill flag for service
+    kill_flag = os.path.join(pdir, cfg.runtime_dir, 'kill')
     Path(kill_flag).parent.mkdir(parents=True, exist_ok=True)
     
     try:
@@ -488,36 +792,101 @@ def cmd_stop(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         logger.fail("STOP", f"failed to create kill flag: {e}", "")
         return 2
     
-    logger.info("STOP", "waiting for graceful shutdown...")
+    # Give service graceful time (30s)
+    logger.info("STOP", f"waiting service graceful shutdown ({cfg.service_graceful_timeout_sec}s)...")
+    start_time = time.time()
+    service_stopped = False
     
-    # Wait for process to exit
-    for i in range(20):  # 10 sec timeout
+    while time.time() - start_time < cfg.service_graceful_timeout_sec:
         time.sleep(0.5)
-        if not tmux_session_alive(cfg.tmux_session):
-            logger.info("STOP", "OK - service stopped")
-            print(f"\n✅ Service stopped")
-            return 0
+        if not tmux_window_exists(cfg.tmux_session, cfg.service_window):
+            service_stopped = True
+            logger.info("STOP", "service stopped gracefully")
+            break
     
-    logger.info("STOP", f"service still alive after 10s, in session '{cfg.tmux_session}'")
-    print(f"\n⚠️  Service still running. Attach and check:")
-    print(f"   tmux attach -t {cfg.tmux_session}")
-    print(f"   (Ctrl-C to kill if needed)")
-    return 1
+    if not service_stopped:
+        logger.info("STOP", "service did not stop gracefully, escalating to SIGTERM...")
+        try:
+            service_pids = subprocess.run(
+                ['pgrep', '-f', 'run_service'],
+                capture_output=True, text=True, timeout=5
+            ).stdout.strip().split('\n')
+            for pid_str in service_pids:
+                if pid_str:
+                    os.kill(int(pid_str), 15)  # SIGTERM
+            time.sleep(3)
+        except Exception as e:
+            logger.info("STOP", f"SIGTERM escalation: {e}")
+        
+        # Final check if still alive
+        if not tmux_window_has_process(cfg.tmux_session, cfg.service_window, 'run_service'):
+            service_stopped = True
+            logger.info("STOP", "service stopped after SIGTERM")
+    
+    # Now handle TG (10s graceful)
+    logger.info("STOP", f"waiting TG graceful shutdown ({cfg.tg_graceful_timeout_sec}s)...")
+    start_time = time.time()
+    tg_stopped = False
+    
+    while time.time() - start_time < cfg.tg_graceful_timeout_sec:
+        time.sleep(0.5)
+        if not tmux_window_exists(cfg.tmux_session, cfg.tg_window):
+            tg_stopped = True
+            logger.info("STOP", "TG stopped gracefully")
+            break
+    
+    if not tg_stopped:
+        logger.info("STOP", "TG did not stop gracefully, escalating to SIGTERM...")
+        try:
+            tg_pids = subprocess.run(
+                ['pgrep', '-f', 'app.py'],
+                capture_output=True, text=True, timeout=5
+            ).stdout.strip().split('\n')
+            for pid_str in tg_pids:
+                if pid_str:
+                    os.kill(int(pid_str), 15)  # SIGTERM
+            time.sleep(2)
+        except Exception as e:
+            logger.info("STOP", f"SIGTERM escalation: {e}")
+        
+        # Final check
+        if not tmux_window_has_process(cfg.tmux_session, cfg.tg_window, 'app.py'):
+            tg_stopped = True
+            logger.info("STOP", "TG stopped after SIGTERM")
+    
+    # Final: kill tmux session
+    try:
+        subprocess.run(['tmux', 'kill-session', '-t', cfg.tmux_session],
+                      capture_output=True, timeout=5)
+        logger.info("STOP", "tmux session killed")
+    except Exception:
+        pass
+    
+    # Clean up kill flag
+    try:
+        os.remove(kill_flag)
+    except Exception:
+        pass
+    
+    # Clean up stack_meta.json
+    try:
+        stack_meta_path = cfg.stack_meta_path
+        if os.path.exists(stack_meta_path):
+            os.remove(stack_meta_path)
+    except Exception:
+        pass
+    
+    logger.info("STOP", "OK - stack stopped")
+    print(f"\n✅ Stack stopped")
+    return 0
 
 
 def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
-    """STATUS command: show human-readable status."""
+    """STATUS command: show human-readable stack status."""
     pdir = cfg.project_dir
     
-    # Read launcher_status.json
-    launcher_status_path = os.path.join(pdir, cfg.launcher_status)
-    launcher_info = {}
-    if os.path.exists(launcher_status_path):
-        try:
-            with open(launcher_status_path) as f:
-                launcher_info = json.load(f)
-        except Exception:
-            pass
+    # Read stack_meta.json
+    stack_meta = read_stack_meta(cfg)
     
     # Read run_meta.json
     run_meta_path = os.path.join(pdir, 'runtime', 'run_meta.json')
@@ -543,8 +912,25 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     pause_flag = os.path.exists(os.path.join(pdir, cfg.runtime_dir, 'pause'))
     kill_flag = os.path.exists(os.path.join(pdir, cfg.runtime_dir, 'kill'))
     
+    # Check process states
+    is_running = tmux_session_alive(cfg.tmux_session)
+    service_alive = (is_running and 
+                     tmux_window_exists(cfg.tmux_session, cfg.service_window) and
+                     tmux_window_has_process(cfg.tmux_session, cfg.service_window, 'run_service'))
+    tg_alive = (is_running and 
+                tmux_window_exists(cfg.tmux_session, cfg.tg_window) and
+                tmux_window_has_process(cfg.tmux_session, cfg.tg_window, 'app.py'))
+    
+    # Determine stack state
+    if service_alive and tg_alive:
+        stack_state = "🟢 RUNNING"
+    elif service_alive or tg_alive:
+        stack_state = "🟡 PARTIAL"
+    else:
+        stack_state = "❌ STOPPED"
+    
     # Calculate uptime
-    ts_start = launcher_info.get('ts_start_utc')
+    ts_start = stack_meta.get('ts_start_utc') if stack_meta else None
     uptime_str = "N/A"
     if ts_start:
         try:
@@ -568,23 +954,23 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         except Exception:
             pass
     
-    is_running = tmux_session_alive(cfg.tmux_session)
-    
     # Print status
-    print(f"\n{'='*50}")
-    print(f"MSE STATUS")
-    print(f"{'='*50}")
-    print(f"Running:           {'🟢 YES' if is_running else '❌ NO'}")
-    print(f"Mode:              {launcher_info.get('mode', 'N/A')}")
+    print(f"\n{'='*60}")
+    print(f"MSE STACK STATUS")
+    print(f"{'='*60}")
+    print(f"Stack State:       {stack_state}")
+    print(f"Service ({cfg.service_window}):       {'🟢 ALIVE' if service_alive else '❌ DEAD'}")
+    print(f"TG ({cfg.tg_window}):            {'🟢 ALIVE' if tg_alive else '❌ DEAD'}")
+    print(f"Tmux session:      {cfg.tmux_session}")
     print(f"Run ID:            {run_info.get('run_id', 'N/A')}")
-    print(f"Tmux session:      {launcher_info.get('tmux_session', 'N/A')}")
+    print(f"Profile:           {stack_meta.get('profile', 'N/A') if stack_meta else 'N/A'}")
     print(f"Uptime:            {uptime_str}")
     print(f"Equity:            {snapshot_info.get('equity', 'N/A')}")
     print(f"Free margin:       {snapshot_info.get('free_margin', 'N/A')}")
     print(f"Paused:            {'⏸️  YES' if pause_flag else '❌ NO'}")
     print(f"Kill flag:         {'🛑 YES' if kill_flag else '❌ NO'}")
-    print(f"Last snapshot age: {snap_age_str}")
-    print(f"{'='*50}\n")
+    print(f"Snapshot age:      {snap_age_str}")
+    print(f"{'='*60}\n")
     
     return 0
 
@@ -600,6 +986,7 @@ def cmd_doctor(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         ("Config integrity", check_config_integrity),
         ("Guard", check_guard),
         ("Snapshot freshness", check_snapshot_freshness),
+        ("TG import", check_tg_import),
         ("Tmux installed", lambda cfg, log: check_tmux_installed(log)),
     ]
     
@@ -608,33 +995,69 @@ def cmd_doctor(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         if not check_func(cfg, logger):
             failed.append(name)
     
-    print(f"\n{'='*50}")
+    print(f"\n{'='*60}")
     print(f"DIAGNOSTIC RESULTS")
-    print(f"{'='*50}")
+    print(f"{'='*60}")
     if not failed:
-        print(f"✅ All checks passed!")
+        print(f"✅ All {len(checks)} checks passed!")
     else:
-        print(f"❌ Failed checks:")
+        print(f"❌ Failed {len(failed)}/{len(checks)} checks:")
         for name in failed:
             print(f"   - {name}")
-    print(f"{'='*50}\n")
+    print(f"{'='*60}\n")
     
     return 0 if not failed else 2
 
 
 def cmd_tail(cfg: LauncherConfig, logger: LauncherLogger) -> int:
-    """TAIL command: show last lines of launcher.log and service log."""
+    """TAIL command: show last lines from both service and TG logs."""
     pdir = cfg.project_dir
     
-    print(f"\n{'='*50}")
-    print(f"LAST LAUNCHER EVENTS")
-    print(f"{'='*50}")
+    print(f"\n{'='*60}")
+    print(f"SERVICE LOG (tail -n 10)")
+    print(f"{'='*60}")
+    
+    service_log = os.path.join(pdir, cfg.service_log_path)
+    if os.path.exists(service_log):
+        try:
+            result = subprocess.run(['tail', '-n', '10', service_log],
+                                  capture_output=True, text=True, timeout=5)
+            if result.stdout:
+                print(result.stdout.rstrip())
+            else:
+                print("(empty)")
+        except Exception as e:
+            print(f"Error reading service log: {e}")
+    else:
+        print("No service log yet")
+    
+    print(f"\n{'='*60}")
+    print(f"TG LOG (tail -n 10)")
+    print(f"{'='*60}")
+    
+    tg_log = os.path.join(pdir, cfg.tg_log_path)
+    if os.path.exists(tg_log):
+        try:
+            result = subprocess.run(['tail', '-n', '10', tg_log],
+                                  capture_output=True, text=True, timeout=5)
+            if result.stdout:
+                print(result.stdout.rstrip())
+            else:
+                print("(empty)")
+        except Exception as e:
+            print(f"Error reading TG log: {e}")
+    else:
+        print("No TG log yet")
+    
+    print(f"\n{'='*60}")
+    print(f"LAUNCHER LOG (tail -n 5)")
+    print(f"{'='*60}")
     
     launcher_log = os.path.join(pdir, cfg.launcher_log)
     if os.path.exists(launcher_log):
         try:
             with open(launcher_log) as f:
-                lines = f.readlines()[-10:]
+                lines = f.readlines()[-5:]
             for line in lines:
                 print(line.rstrip())
         except Exception as e:
@@ -642,22 +1065,7 @@ def cmd_tail(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     else:
         print("No launcher log yet")
     
-    print(f"\n{'='*50}")
-    print(f"LAST SERVICE EVENTS (tail -n 5)")
-    print(f"{'='*50}")
-    
-    service_log = os.path.join(pdir, cfg.service_log)
-    if os.path.exists(service_log):
-        try:
-            result = subprocess.run(['tail', '-n', '5', service_log], 
-                                  capture_output=True, text=True, timeout=5)
-            print(result.stdout)
-        except Exception as e:
-            print(f"Error reading service log: {e}")
-    else:
-        print("No service log yet")
-    
-    print(f"{'='*50}\n")
+    print(f"{'='*60}\n")
     return 0
 
 

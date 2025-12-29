@@ -30,6 +30,7 @@ from core.typing_utils import normalize_account_snapshot, NumericParseError, to_
 from tools.live_lite_guard import run_live_lite_guard
 from core.equity import EquityManager
 import threading
+from core.autonomy import AutonomyManager
 
 class AccountSnapshotScheduler:
     def __init__(self, account_id, account_config, interval_sec=300, max_consecutive_failures=3):
@@ -1086,6 +1087,39 @@ def main():
         last_snapshot = time.time()
         last_ledger_sync = time.time()
         last_health_check = time.time()
+        # Autonomy manager (Phase 1: stats loop)
+        # Load [autonomy] config from launcher.ini if available
+        autonomy_cfg = {}
+        try:
+            import configparser
+            cp = configparser.ConfigParser()
+            ini_path = os.path.join(Path('.').absolute(), 'launcher', 'launcher.ini')
+            cp.read(ini_path)
+            if cp.has_section('autonomy'):
+                for k, v in cp.items('autonomy'):
+                    autonomy_cfg[k] = v
+        except Exception:
+            autonomy_cfg = {}
+        # Normalize numeric intervals
+        for k in ['stats_interval_sec']:
+            if k in autonomy_cfg:
+                try:
+                    autonomy_cfg[k] = int(autonomy_cfg[k])
+                except Exception:
+                    autonomy_cfg[k] = 300
+        autonomy_enabled = str(autonomy_cfg.get('enabled', 'true')).lower() in ['1', 'true', 'yes']
+        autonomy_stats_enabled = str(autonomy_cfg.get('stats_enabled', 'true')).lower() in ['1', 'true', 'yes']
+
+        autonomy_mgr = None
+        if autonomy_enabled and autonomy_stats_enabled:
+            autonomy_mgr = AutonomyManager(
+                project_dir=Path('.').absolute().as_posix(),
+                run_id=run_meta['run_id'],
+                ini_path=os.path.join(Path('.').absolute(), 'launcher', 'launcher.ini'),
+                autonomy_cfg=autonomy_cfg,
+                emit_event_fn=lambda e: emit_event(e),
+                tg_notifier=notifier,
+            )
         
         # Initialize health monitor
         health_monitor = HealthMonitor(config, clients, ledgers, equity_curves)
@@ -1202,6 +1236,19 @@ def main():
 
             time.sleep(1)
             safety.report_ok()
+            # Autonomy tick
+            if autonomy_mgr is not None:
+                try:
+                    autonomy_mgr.tick()
+                except Exception as e:
+                    emit_event({
+                        'ts_utc': datetime.now(timezone.utc).isoformat(),
+                        'run_id': run_meta['run_id'],
+                        'event_type': 'AUTONOMY_ERROR',
+                        'reason': type(e).__name__,
+                        'source': 'AUTONOMY/MGR',
+                        'payload': json.dumps({'details': str(e)})
+                    })
             
             # Health check (every 300s)
             if time.time() - last_health_check >= 300:

@@ -510,19 +510,38 @@ def generate_config_hash(cfg: LauncherConfig) -> str:
     return hashlib.md5(config_str.encode()).hexdigest()[:8]
 
 
-def write_stack_meta(cfg: LauncherConfig, service_pid: Optional[int], tg_pid: Optional[int], run_id: Optional[str]):
-    """Write stack_meta.json with current state."""
+def generate_run_id(prefix: str = "LIVE") -> str:
+    """Generate unique run_id with UTC timestamp.
+    
+    Format: PREFIX_YYYYMMDD_HHMMSS
+    Example: LIVE_20251229_184305
+    """
+    now_utc = datetime.now(timezone.utc)
+    timestamp = now_utc.strftime("%Y%m%d_%H%M%S")
+    return f"{prefix}_{timestamp}"
+
+
+def write_stack_meta(cfg: LauncherConfig, service_pane_pids: list, tg_pane_pids: list, run_id: str, started_at_utc: str):
+    """Write stack_meta.json with current state.
+    
+    Args:
+        cfg: LauncherConfig instance
+        service_pane_pids: List of service window pane PIDs
+        tg_pane_pids: List of TG window pane PIDs
+        run_id: Unique run identifier (LIVE_YYYYMMDD_HHMMSS)
+        started_at_utc: ISO-8601 UTC timestamp when stack started
+    """
     try:
         stack_meta = {
-            'ts_start_utc': datetime.now(timezone.utc).isoformat(timespec='seconds') + 'Z',
+            'run_id': run_id,
+            'started_at_utc': started_at_utc,
             'tmux_session': cfg.tmux_session,
             'service_window': cfg.service_window,
             'tg_window': cfg.tg_window,
-            'config_hash': generate_config_hash(cfg),
             'profile': cfg.profile,
-            'service_pid': service_pid,
-            'tg_pid': tg_pid,
-            'run_id': run_id,
+            'config_hash': generate_config_hash(cfg),
+            'service_pane_pids': service_pane_pids,
+            'tg_pane_pids': tg_pane_pids,
         }
         
         stack_meta_path = cfg.stack_meta_path
@@ -728,8 +747,21 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
                 logger.fail("START", f"failed to restart TG: {e}", "")
                 return 2
         
+        # Partial recovery: update stack_meta.json with new pane PIDs
+        # REUSE existing run_id (don't generate new one during recovery)
+        existing_meta = read_stack_meta(cfg)
+        run_id = existing_meta.get('run_id') if existing_meta else generate_run_id()
+        started_at_utc = existing_meta.get('started_at_utc') if existing_meta else datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        
+        # Get updated pane PIDs
+        service_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.service_window)
+        tg_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.tg_window)
+        
+        write_stack_meta(cfg, service_pane_pids, tg_pane_pids, run_id, started_at_utc)
+        
         logger.info("START", "partial recovery completed")
         print(f"\n✅ Stack recovered: tmux attach -t {cfg.tmux_session}")
+        print(f"   Run ID: {run_id}")
         return 0
     
     # Create new session with both windows
@@ -785,21 +817,16 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         logger.fail("START", f"tmux launch failed: {e}", "check tmux or disk space")
         return 2
     
-    # Read run_id from run_meta.json
-    run_id = None
-    try:
-        run_meta_path = os.path.join(pdir, 'runtime', 'run_meta.json')
-        if os.path.exists(run_meta_path):
-            with open(run_meta_path) as f:
-                run_meta = json.load(f)
-                run_id = run_meta.get('run_id')
-    except Exception:
-        pass
+    # Generate new run_id and timestamp for new session
+    run_id = generate_run_id()
+    started_at_utc = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     
-    # Write stack_meta.json
-    service_pid = get_process_pid('run_service')
-    tg_pid = get_process_pid('app.py')
-    write_stack_meta(cfg, service_pid, tg_pid, run_id)
+    # Get pane PIDs from tmux
+    service_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.service_window)
+    tg_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.tg_window)
+    
+    # Write stack_meta.json with run_id and pane PIDs
+    write_stack_meta(cfg, service_pane_pids, tg_pane_pids, run_id, started_at_utc)
     
     # Write launcher_status.json (for backward compatibility)
     try:
@@ -819,6 +846,7 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     
     logger.info("START", "OK - stack started in tmux")
     print(f"\n✅ STACK STARTED OK")
+    print(f"   Run ID:  {run_id}")
     print(f"   Service: {cfg.service_window} window")
     print(f"   TG:      {cfg.tg_window} window")
     print(f"   Attach:  tmux attach -t {cfg.tmux_session}")
@@ -1013,25 +1041,48 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     else:
         stack_state = "❌ STOPPED"
     
-    # Get run_id (try stack_meta first, fallback to run_meta)
-    run_id = "N/A"
+    # Get run_id (try stack_meta first, fallback to run_meta, then UNKNOWN)
+    run_id = "UNKNOWN"
+    run_id_reason = ""
+    
     if stack_meta and stack_meta.get('run_id'):
         run_id = stack_meta['run_id']
     elif run_info.get('run_id'):
         run_id = run_info['run_id']
+        run_id_reason = " (from run_meta fallback)"
+    else:
+        if session_exists and (service_alive or tg_alive):
+            # Running but no metadata
+            run_id_reason = " (stack_meta missing)"
+        else:
+            # Not running, no metadata expected
+            run_id = "N/A"
     
-    # Calculate uptime
-    ts_start = stack_meta.get('ts_start_utc') if stack_meta else None
-    uptime_str = "N/A"
-    if ts_start:
+    # Calculate uptime from started_at_utc
+    uptime_str = "UNKNOWN"
+    started_at = None
+    
+    if stack_meta and stack_meta.get('started_at_utc'):
+        started_at = stack_meta.get('started_at_utc')
+    elif run_info.get('started_at'):
+        started_at = run_info.get('started_at')
+    
+    if started_at:
         try:
-            start_dt = datetime.fromisoformat(ts_start.replace('Z', '+00:00'))
+            start_dt = datetime.fromisoformat(started_at.replace('Z', '+00:00'))
             now_dt = datetime.now(timezone.utc)
             delta = int((now_dt - start_dt).total_seconds())
             h, m, s = delta // 3600, (delta % 3600) // 60, delta % 60
             uptime_str = f"{h:02d}:{m:02d}:{s:02d}"
         except Exception:
-            pass
+            uptime_str = "UNKNOWN (parse error)"
+    else:
+        if session_exists and (service_alive or tg_alive):
+            # Running but no timestamp
+            uptime_str = "UNKNOWN (started_at missing)"
+        else:
+            # Not running
+            uptime_str = "N/A"
     
     # Calculate snapshot age
     snap_ts = snapshot_info.get('ts_utc')
@@ -1057,7 +1108,7 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     print(f"TG ({cfg.tg_window}):            {'🟢 ALIVE' if tg_alive else '❌ DEAD'}")
     if tg_pane_pids:
         print(f"  └─ Pane PIDs:   {tg_pane_pids}")
-    print(f"Run ID:            {run_id}")
+    print(f"Run ID:            {run_id}{run_id_reason}")
     print(f"Profile:           {stack_meta.get('profile', 'N/A') if stack_meta else 'N/A'}")
     print(f"Uptime:            {uptime_str}")
     print(f"Equity:            {snapshot_info.get('equity', 'N/A')}")

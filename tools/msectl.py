@@ -677,26 +677,39 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     pdir = cfg.project_dir
     os.chdir(pdir)
     
-    # Check existing session
+    # Check existing session state (SOURCE OF TRUTH)
     session_exists = tmux_session_alive(cfg.tmux_session)
     
     if session_exists:
         logger.info("START", f"session '{cfg.tmux_session}' exists, checking status...")
         
-        # Check service window
-        service_alive = tmux_window_exists(cfg.tmux_session, cfg.service_window) and \
-                       tmux_window_has_process(cfg.tmux_session, cfg.service_window, 'run_service')
-        
-        # Check TG window
-        tg_alive = tmux_window_exists(cfg.tmux_session, cfg.tg_window) and \
-                   tmux_window_has_process(cfg.tmux_session, cfg.tg_window, 'app.py')
+        # Use tmux-native detection (pane_pid based)
+        service_alive = tmux_window_is_alive(cfg.tmux_session, cfg.service_window)
+        tg_alive = tmux_window_is_alive(cfg.tmux_session, cfg.tg_window)
         
         if service_alive and tg_alive:
             logger.info("START", "both service and TG already running")
             print(f"\n✅ Stack already running: tmux attach -t {cfg.tmux_session}")
             return 1
         
-        # Partial recovery: restart dead processes
+        # Partial recovery: preserve run_id and started_at_utc
+        logger.info("START", "partial recovery mode: restoring dead processes...")
+        
+        # Load existing metadata (MUST preserve run_id and started_at_utc)
+        existing_meta = read_stack_meta(cfg)
+        
+        if not existing_meta or not existing_meta.get('run_id'):
+            # Should not happen, but fallback: generate run_id once
+            logger.info("START", "warning: no existing run_id, generating new one")
+            run_id = generate_run_id()
+            started_at_utc = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        else:
+            # PRESERVE existing run_id and started_at_utc (DO NOT regenerate)
+            run_id = existing_meta['run_id']
+            started_at_utc = existing_meta.get('started_at_utc', datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+            logger.info("START", f"preserving run_id: {run_id}")
+        
+        # Recover service window if dead
         if not service_alive:
             logger.info("START", "recovering dead service process...")
             # Remove old window if it exists
@@ -729,6 +742,7 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
                 logger.fail("START", f"failed to restart service: {e}", "")
                 return 2
         
+        # Recover TG window if dead
         if not tg_alive:
             logger.info("START", "recovering dead TG process...")
             # Remove old window if it exists
@@ -749,13 +763,7 @@ def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
                 logger.fail("START", f"failed to restart TG: {e}", "")
                 return 2
         
-        # Partial recovery: update stack_meta.json with new pane PIDs
-        # REUSE existing run_id (don't generate new one during recovery)
-        existing_meta = read_stack_meta(cfg)
-        run_id = existing_meta.get('run_id') if existing_meta else generate_run_id()
-        started_at_utc = existing_meta.get('started_at_utc') if existing_meta else datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        
-        # Get updated pane PIDs
+        # Update stack_meta.json: preserve run_id and started_at_utc, update pane PIDs only
         service_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.service_window)
         tg_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.tg_window)
         
@@ -1185,7 +1193,7 @@ def cmd_acceptance(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     
     # Helper: get current stack state
     def get_stack_state():
-        session_exists = tmux_session_exists(cfg.tmux_session)
+        session_exists = tmux_session_alive(cfg.tmux_session)
         service_alive = tmux_window_is_alive(cfg.tmux_session, cfg.service_window)
         tg_alive = tmux_window_is_alive(cfg.tmux_session, cfg.tg_window)
         

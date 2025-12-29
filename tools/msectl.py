@@ -562,6 +562,75 @@ def get_process_pid(pattern: str) -> Optional[int]:
     return None
 
 
+def tmux_get_window_pane_pids(session: str, window: str) -> list:
+    """Get list of pane PIDs in a tmux window.
+    
+    Returns list of active pane PIDs, empty list if window doesn't exist.
+    Uses tmux list-panes with #{pane_pid} format (native tmux source of truth).
+    """
+    try:
+        result = subprocess.run(
+            ['tmux', 'list-panes', '-t', f'{session}:{window}', '-F', '#{pane_pid}'],
+            capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            pids = []
+            for line in result.stdout.strip().split('\n'):
+                line = line.strip()
+                if line and line.isdigit():
+                    pids.append(int(line))
+            return pids
+        else:
+            # Window doesn't exist or session doesn't exist
+            return []
+    except Exception:
+        return []
+
+
+def is_pid_alive(pid: int) -> bool:
+    """Check if a process with given PID is alive.
+    
+    Uses os.kill(pid, 0) which is portable and doesn't send a signal,
+    just checks if process exists (works in WSL/Linux/Darwin).
+    """
+    try:
+        # Signal 0 doesn't actually kill, just checks if process exists
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        # Process doesn't exist
+        return False
+    except PermissionError:
+        # Process exists but we don't have permission (still alive!)
+        return True
+    except Exception:
+        # Any other error: assume dead
+        return False
+
+
+def tmux_window_is_alive(session: str, window: str) -> bool:
+    """Check if a tmux window is alive (has at least one live pane process).
+    
+    This is the SOURCE OF TRUTH for process detection (tmux-native).
+    - Gets pane PIDs from tmux
+    - Checks if any PID is actually alive
+    - Ignores pgrep/command patterns; trust tmux pane_pid
+    """
+    pane_pids = tmux_get_window_pane_pids(session, window)
+    
+    if not pane_pids:
+        # No panes in window
+        return False
+    
+    # Check if at least one pane process is alive
+    for pid in pane_pids:
+        if is_pid_alive(pid):
+            return True
+    
+    # All panes dead
+    return False
+
+
 def cmd_start(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     """START command: preflight → tmux launch with multi-window support."""
     logger.info("START", "=== PREFLIGHT CHECKS ===")
@@ -882,13 +951,16 @@ def cmd_stop(cfg: LauncherConfig, logger: LauncherLogger) -> int:
 
 
 def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
-    """STATUS command: show human-readable stack status."""
+    """STATUS command: show human-readable stack status (tmux-native detection).
+    
+    SOURCE OF TRUTH: tmux pane_pid detection, NOT pgrep patterns.
+    """
     pdir = cfg.project_dir
     
     # Read stack_meta.json
     stack_meta = read_stack_meta(cfg)
     
-    # Read run_meta.json
+    # Read run_meta.json for run_id fallback
     run_meta_path = os.path.join(pdir, 'runtime', 'run_meta.json')
     run_info = {}
     if os.path.exists(run_meta_path):
@@ -912,22 +984,41 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     pause_flag = os.path.exists(os.path.join(pdir, cfg.runtime_dir, 'pause'))
     kill_flag = os.path.exists(os.path.join(pdir, cfg.runtime_dir, 'kill'))
     
-    # Check process states
-    is_running = tmux_session_alive(cfg.tmux_session)
-    service_alive = (is_running and 
-                     tmux_window_exists(cfg.tmux_session, cfg.service_window) and
-                     tmux_window_has_process(cfg.tmux_session, cfg.service_window, 'run_service'))
-    tg_alive = (is_running and 
-                tmux_window_exists(cfg.tmux_session, cfg.tg_window) and
-                tmux_window_has_process(cfg.tmux_session, cfg.tg_window, 'app.py'))
+    # CHECK SESSION FIRST (must exist for any processes)
+    session_exists = tmux_session_alive(cfg.tmux_session)
+    
+    # TMUX-NATIVE PROCESS DETECTION (source of truth)
+    service_alive = False
+    tg_alive = False
+    service_pane_pids = []
+    tg_pane_pids = []
+    
+    if session_exists:
+        # Use tmux-native detection: pane_pid is the ground truth
+        service_alive = tmux_window_is_alive(cfg.tmux_session, cfg.service_window)
+        tg_alive = tmux_window_is_alive(cfg.tmux_session, cfg.tg_window)
+        
+        # Get pane PIDs for diagnostic info
+        service_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.service_window)
+        tg_pane_pids = tmux_get_window_pane_pids(cfg.tmux_session, cfg.tg_window)
     
     # Determine stack state
     if service_alive and tg_alive:
         stack_state = "🟢 RUNNING"
     elif service_alive or tg_alive:
         stack_state = "🟡 PARTIAL"
+    elif session_exists:
+        # Session exists but both windows dead
+        stack_state = "❌ STOPPED (windows dead)"
     else:
         stack_state = "❌ STOPPED"
+    
+    # Get run_id (try stack_meta first, fallback to run_meta)
+    run_id = "N/A"
+    if stack_meta and stack_meta.get('run_id'):
+        run_id = stack_meta['run_id']
+    elif run_info.get('run_id'):
+        run_id = run_info['run_id']
     
     # Calculate uptime
     ts_start = stack_meta.get('ts_start_utc') if stack_meta else None
@@ -959,10 +1050,14 @@ def cmd_status(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     print(f"MSE STACK STATUS")
     print(f"{'='*60}")
     print(f"Stack State:       {stack_state}")
+    print(f"Session ({cfg.tmux_session}):   {'🟢 EXISTS' if session_exists else '❌ NONE'}")
     print(f"Service ({cfg.service_window}):       {'🟢 ALIVE' if service_alive else '❌ DEAD'}")
+    if service_pane_pids:
+        print(f"  └─ Pane PIDs:   {service_pane_pids}")
     print(f"TG ({cfg.tg_window}):            {'🟢 ALIVE' if tg_alive else '❌ DEAD'}")
-    print(f"Tmux session:      {cfg.tmux_session}")
-    print(f"Run ID:            {run_info.get('run_id', 'N/A')}")
+    if tg_pane_pids:
+        print(f"  └─ Pane PIDs:   {tg_pane_pids}")
+    print(f"Run ID:            {run_id}")
     print(f"Profile:           {stack_meta.get('profile', 'N/A') if stack_meta else 'N/A'}")
     print(f"Uptime:            {uptime_str}")
     print(f"Equity:            {snapshot_info.get('equity', 'N/A')}")

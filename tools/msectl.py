@@ -567,6 +567,18 @@ def read_stack_meta(cfg: LauncherConfig) -> Optional[Dict[str, Any]]:
     return None
 
 
+def read_run_meta(cfg: LauncherConfig) -> Optional[Dict[str, Any]]:
+    """Read run_meta.json if it exists (fallback for run_id)."""
+    try:
+        run_meta_path = os.path.join(cfg.project_dir, 'runtime', 'run_meta.json')
+        if os.path.exists(run_meta_path):
+            with open(run_meta_path) as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return None
+
+
 def get_process_pid(pattern: str) -> Optional[int]:
     """Get PID of first process matching pattern."""
     try:

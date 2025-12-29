@@ -1,0 +1,9 @@
+# Exclude runtime and artifacts from archives
+runtime/                 export-ignore
+artifacts/               export-ignore
+launcher_status.json     export-ignore
+stack_meta.json          export-ignore
+mse.lock                 export-ignore
+run/mse.lock             export-ignore
+# Optional: logs
+runtime/logs/            export-ignore

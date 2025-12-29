@@ -1701,12 +1701,52 @@ def cmd_tail(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     return 0
 
 
+def cmd_stats(cfg: LauncherConfig, logger: LauncherLogger) -> int:
+    """STATS command: generate Executed-Stats v1 reports from executed ledger.
+
+    Auto-detects data files and writes reports to reports/executed_stats_v1.*
+    Behavior:
+    - If no data found: prints NO_DATA with suggestions, returns 2
+    - If N_closed=0: prints NO_EXECUTED_TRADES_YET, returns 0
+    - Else: prints summary and locations, returns 0
+    """
+    try:
+        from tools.executed_stats import generate_reports
+    except Exception as e:
+        print(f"❌ Cannot import executed_stats module: {e}")
+        return 2
+
+    project_dir = cfg.project_dir
+    result = generate_reports(project_dir)
+
+    status = result.get('status')
+    msg = result.get('message', '')
+    json_path = result.get('json_path')
+    txt_path = result.get('txt_path')
+
+    print(f"\n{'='*60}")
+    print("EXECUTED-STATS v1")
+    print(f"{'='*60}")
+    print(f"Status: {status}")
+    if msg:
+        print(f"Note:   {msg}")
+    if json_path:
+        print(f"JSON:   {json_path}")
+    if txt_path:
+        print(f"TXT:    {txt_path}")
+    print(f"{'='*60}\n")
+
+    # Normalize exit codes
+    if status == 'NO_DATA':
+        return 2
+    return 0
+
 def main():
     parser = argparse.ArgumentParser(
         description='MSE Control (msectl) - One-click launcher for LIVE-lite in WSL'
     )
     parser.add_argument('command', nargs='?', default='help',
-                       choices=['start', 'stop', 'status', 'doctor', 'tail', 'acceptance', 'help'])
+                       choices=['start', 'stop', 'status', 'doctor', 'tail', 'acceptance', 'stats', 'help'])
     parser.add_argument('--ini', default='launcher/launcher.ini',
                        help='Path to launcher.ini config')
     
@@ -1736,6 +1776,8 @@ def main():
         return cmd_tail(cfg, logger)
     elif args.command == 'acceptance':
         return cmd_acceptance(cfg, logger)
+    elif args.command == 'stats':
+        return cmd_stats(cfg, logger)
     
     return 1
 

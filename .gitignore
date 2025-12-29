@@ -19,3 +19,21 @@ venv/
 # IDE
 .idea/
 .vscode/
+
+# Runtime state (never commit)
+runtime/
+mse.lock
+run/mse.lock
+runtime/launcher_status.json
+runtime/stack_meta.json
+
+# Logs
+runtime/logs/
+*.log
+
+# Acceptance artifacts
+artifacts/
+
+# OS / temp
+.DS_Store
+Thumbs.db

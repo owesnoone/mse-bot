@@ -1,0 +1,140 @@
+# app.py
+from __future__ import annotations
+
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import asyncio
+import csv
+import json
+import math
+import tempfile
+import time
+from datetime import datetime, timezone
+from dataclasses import dataclass
+
+import yaml
+import hashlib
+import socket
+from typing import Any, Callable, Dict
+from aiogram import Bot, Dispatcher, F
+from aiogram.types import BotCommand, CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.filters import Command
+
+# runtime markers for logging
+RUNTIME_RUN_ID = ""
+RUNTIME_MODE = ""
+RUNTIME_DRY_RUN = ""
+from core.fsm import FSM, ProjectState
+from core.mse import classify_state, classify_state_debug
+from core.outcomes import OutcomeConfig, OutcomeTracker, OutcomeTrackerWithSinks
+from core.risk import RiskEngine
+from core.time_rules import TimeRules
+from core.trade_state import load_trade_state, save_trade_state
+from core.exposure import ExposureController
+from core.tml import build_tml
+
+from tg.messages import (
+    HELP_TEXT,
+    help_keyboard,
+    format_state_view,
+    format_debug_view,
+    format_last_view,
+    state_keyboard,
+)
+
+from core.scenario.types import ScenarioContext
+from exchanges.binance_ccxt import BinanceCcxtAdapter
+from core.scenario.impl_v1 import ScenarioEngineV1
+from core.edge.impl_v1 import EdgeEngineV1
+from core.capital.impl_v1 import CapitalRegimeEngineV1
+from core.execution.impl_v1 import ExecutionEngineV1
+# Runner imported lazily when enabled
+
+from data.feed import fetch_ohlcv_df
+from data.feed import make_exchange
+from tg.bot import send_text
+
+from data.derivatives import compute_deriv_features
+
+# Confirm rejection reasons
+class ConfirmRejectReason:
+    NO_PENDING = "NO_PENDING"
+    STALE = "STALE"
+    NOT_READY = "NOT_READY"
+    PAUSED = "PAUSED"
+    KILLED = "KILLED"
+    RISK_PAUSED = "RISK_PAUSED"
+    TRADE_OPEN = "TRADE_OPEN"
+    MODE_NOT_PAPER = "MODE_NOT_PAPER"
+    DISARMED = "DISARMED"
+    ALREADY_EXECUTED = "ALREADY_EXECUTED"
+    DUP_ACTION = "DUP_ACTION"
+    NOTHING_TO_REHYDRATE = "NOTHING_TO_REHYDRATE"
+
+# =========================
+# Auto-off sink
+# =========================
+
+
+class AutoOffController:
+    def __init__(
+        self,
+        *,
+        ui_state: dict,
+        save_ui_state_fn,
+        get_mode_fn,
+        get_mode_cfg_fn,
+        set_mode_fn,
+        set_global_pause_fn,
+        emit_event_fn,
+        log_ui_action_fn,
+    ):
+        self.ui_state = ui_state
+        self.save_ui_state = save_ui_state_fn
+        self.get_mode = get_mode_fn
+        self.get_mode_cfg = get_mode_cfg_fn
+        self.set_mode = set_mode_fn
+        self.set_global_pause = set_global_pause_fn
+        self.emit_event = emit_event_fn
+        self.log_ui_action = log_ui_action_fn
+
+    @staticmethod
+    def _safe_float(val: Any) -> float:
+        try:
+            return float(val)
+        except Exception:
+            return 0.0
+
+    def _update_equity(self, final: dict[str, Any]) -> float:
+        eq = self._safe_float(self.ui_state.get("aggro_equity", 0.0))
+        peak = self._safe_float(self.ui_state.get("aggro_peak_equity", eq))
+
+        equity_after = final.get("equity_after") or final.get("equity")
+        delta_r = None
+        if equity_after is not None:
+            try:
+                eq = float(equity_after)
+            except Exception:
+                eq = eq
+        else:
+            delta_r = (
+                final.get("combined_exit_r")
+                or final.get("r_multiple")
+                or final.get("runner_exit_r")
+                or 0.0
+            )
+            eq += self._safe_float(delta_r)
+
+        peak = max(peak, eq)
+        self.ui_state["aggro_equity"] = eq
+        self.ui_state["aggro_peak_equity"] = peak
+
+        if peak > 0:
+            return max(0.0, (peak - eq) / peak * 100.0)
+        return 0.0
+
+    def on_final_outcome(self, final: dict[str, Any]) -> None:
+        mode = self.get_mode()
+        cfg = self.get_mode_cfg(mode)
+        if not cfg:

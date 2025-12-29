@@ -1,0 +1,73 @@
+mode: REPLAY
+exchange:
+  name: binance
+  use_keys: false
+  api_key: ""
+  api_secret: ""
+market:
+  symbols:
+    - BTC/USDT
+    - ETH/USDT
+  htf: 4h
+  mtf: 1h
+  ltf: 15m
+  ohlcv_limit: 3000
+execution:
+  paper_auto_open: true
+  live_dry_run: true
+trade_mode_active: NORMAL
+account:
+  balance: 1000
+risk:
+  base_risk_pct: 10.0
+  dd_risk_map:
+    - { dd_gte: 0.00, risk_pct: 10.0 }
+    - { dd_gte: 0.15, risk_pct: 7.0 }
+    - { dd_gte: 0.25, risk_pct: 5.0 }
+    - { dd_gte: 0.35, risk_pct: 3.0 }
+    - { dd_gte: 0.45, risk_pct: 1.0 }
+replay:
+  enabled: true
+  force_logs: true
+  force_paper: true
+  auto_open: true
+  permissive: false
+  ignore_policy: false
+  override_mode: PAPER
+  log_every_n_bars: 50
+  summary_enabled: true
+  confidence_offset: -15
+  allow_htf_states_extra: []
+  allow_entry_raw_open: true
+  open_like_actions:
+    - READY
+    - OPEN
+    - WOULD_OPEN
+  timing_relax_enabled: true
+  timing_relax_pct: 1.5
+  timing_relax_mode: probabilistic_bypass
+  timing_bypass_prob: 0.25
+  pullback_probe: false
+  confirmation_probe_v3:
+    enabled: false
+    wire_detector_call: false
+  confirmation_probe_v4:
+    pattern_component_trace: false
+    reuse_pullback_anchor_for_confirm: false
+  why_not_enabled: true
+  why_not_log_every_n_bars: 50
+  assert_live_compute_path: false
+  htf: 4h
+  mtf: 1h
+  ltf: 15m
+  warmup_bars: 300
+  max_bars: 0
+  out_dir: logs/replay
+  initial_equity_usd: 1000
+  fee_bps: 2.0
+  slippage_bps: 1.0
+  expire_after_hours: 72
+entry:
+  max_signal_age_bars: 32
+  confirmation_max_age_bars: 8
+  pullback_max_age_bars: 8

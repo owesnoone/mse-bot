@@ -1,0 +1,20 @@
+    policy_cfg = cfg.get("policy", {}) or {}
+    policy_enabled = bool(policy_cfg.get("enabled", False))
+    policy_path = str(policy_cfg.get("path", "logs/policy/latest/policy.yaml"))
+    policy_data = None
+    if policy_enabled:
+        try:
+            policy_data = yaml.safe_load(open(policy_path, "r", encoding="utf-8"))
+        except Exception:
+            policy_data = None
+
+    # Logs
+    dbg = cfg.get("debug", {}) or {}
+    decision_log_path = str(dbg.get("decision_log_path", "logs/decision_log.csv"))
+    outcome_log_path = str(dbg.get("outcome_log_path", "logs/outcome_log.csv"))
+    scenario_log_path = str(dbg.get("scenario_log_path", "logs/scenario_log.csv"))
+    execution_log_path = str(dbg.get("execution_log_path", "logs/execution_log.csv"))
+    watch_events_path = "logs/watch_events.csv"
+    ensure_parent_dir(decision_log_path)
+    ensure_parent_dir(outcome_log_path)
+    ensure_parent_dir(scenario_log_path)

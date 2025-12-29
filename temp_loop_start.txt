@@ -1,0 +1,40 @@
+                "armed": ui_state.get("live_armed", live_armed),
+                "watch": "ON" if watch_flag else "OFF",
+            }
+        before = snap(symbol) if symbol else {}
+        res = await handle_ui_command(raw_action, symbol, getattr(cb.from_user, "id", 0), decision_id, action_id)
+        after = snap(symbol) if symbol else {}
+
+        diffs = []
+        for k in ["global", "symbol", "armed", "watch"]:
+            if before and before.get(k) != after.get(k):
+                diffs.append(f"{k.upper()} {before.get(k)} -> {after.get(k)}")
+        if not diffs and before:
+            diffs.append("no state change")
+
+        if not res.ok:
+            ack = "❌ Error"
+        elif res.executed_action == "NOOP":
+            ack = "ℹ️ No change"
+        else:
+            ack = "✅ Applied"
+        diff_text = "; ".join(diffs) if diffs else ""
+        ack_line = f"{ack} {raw_action} (raw={raw_action}): {res.reason or ''}".strip()
+        if diff_text:
+            ack_line = f"{ack_line} | {diff_text}"
+
+        if cb.message and symbol:
+            text = await render_state_for(symbol)
+            flags = symbol_ui_flags(symbol)
+            sym_killed = flags.get("killed", False)
+            pending = pending_plan_for(symbol)
+            live_active = live_plan_active(symbol)
+            kb = state_keyboard(
+                symbol=symbol,
+                global_pause=ui_state.get("global_pause", False),
+                global_killed=ui_state.get("global_kill", False),
+                live_armed=ui_state.get("live_armed", live_armed),
+                symbol_paused=flags.get("paused", False),
+                symbol_killed=sym_killed,
+                has_open_trade=trade.has_open() and trade.symbol == symbol,
+                has_plan=bool(pending or last_ready_plan.get(symbol) or (trade.has_planned() and trade.symbol == symbol)),

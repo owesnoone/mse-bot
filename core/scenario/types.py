@@ -17,17 +17,19 @@ class ScenarioState(str, Enum):
     INVALIDATED = "INVALIDATED"
 
 
-class InvalidationSeverity(str, Enum):
-    HARD = "HARD"
-    SOFT = "SOFT"
+class EdgeState(str, Enum):
+    NONE = "NONE"
+    WEAK = "WEAK"
+    VALID = "VALID"
+    STRONG = "STRONG"
 
 
 class InvalidationReason(str, Enum):
-    NONE = "NONE"
     HARD_BIAS_FLIP = "HARD_BIAS_FLIP"
-    SOFT_ACCEPTANCE_FAIL = "SOFT_ACCEPTANCE_FAIL"
-    SOFT_WEAK_EXHAUSTION = "SOFT_WEAK_EXHAUSTION"
+    ACCEPTANCE_FAIL = "ACCEPTANCE_FAIL"
+    STRUCTURE_BREAK = "STRUCTURE_BREAK"
     TIME_EXPIRED = "TIME_EXPIRED"
+    UNKNOWN = "UNKNOWN"
 
 
 @dataclass
@@ -47,24 +49,12 @@ class ScenarioSnapshot:
     reasons: List[str]
     ts_utc: str
 
-    # --- Scenario Invalidation Contract fields ---
+    # safe memory (for debounce/analytics only)
     bars_alive: int = 0
     weak_bars: int = 0
     invalidation_hits: int = 0
-    invalidation_reason: InvalidationReason = InvalidationReason.NONE
-    invalidation_severity: InvalidationSeverity = InvalidationSeverity.SOFT
-    invalidation_detail: str = ""
-
-
-# =========================
-# Edge types (back-compat for core/edge/impl_v1.py)
-# =========================
-
-class EdgeState(str, Enum):
-    NONE = "NONE"
-    WEAK = "WEAK"
-    VALID = "VALID"
-    STRONG = "STRONG"
+    invalidation_reason: Optional[InvalidationReason] = None
+    invalidation_is_hard: bool = False
 
 
 @dataclass
@@ -73,10 +63,6 @@ class EdgeSnapshot:
     reasons: List[str]
     blockers: List[str]
 
-
-# =========================
-# Capital / Exec types (если где-то используются — оставляем совместимость)
-# =========================
 
 class CapitalRegime(str, Enum):
     ACCELERATION = "ACCELERATION"
@@ -92,6 +78,7 @@ class CapitalPlan:
     position_usd: float
 
 
+# ✅ ЭТОГО НЕ ХВАТАЛО В ТВОЁМ types.py
 @dataclass
 class ExecPlan:
     action: Literal["DO_NOTHING", "OPEN", "HOLD", "CLOSE"]

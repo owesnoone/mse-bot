@@ -4,6 +4,7 @@ config.yaml
 .env
 *.key
 *.secret
+configs/profiles/*
 
 # Logs & data
 logs/

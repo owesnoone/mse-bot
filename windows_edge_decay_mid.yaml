@@ -1,0 +1,7 @@
+windows:
+  - name: mid_jul_aug_2022
+    from: 2022-07-01
+    to: 2022-08-15
+  - name: mid_aug_sep_2022
+    from: 2022-08-16
+    to: 2022-09-30

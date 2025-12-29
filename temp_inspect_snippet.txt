@@ -1,0 +1,30 @@
+                    bias_summary_truth_hits += float(truth_ratio or 0) * rows_count
+                if nonzero_ratio is not None:
+                    bias_summary_nonzero_hits += float(nonzero_ratio or 0) * rows_count
+                    bias_summary_nonzero_seen = True
+                bias_summary_rows_total += rows_count
+                if top_bias_unavail_override is None:
+                    top_bias_unavail_override = bias_summary.get("top_reason_not_computed")
+                bias_ratios_source = "bias_probe_summary.json"
+            except Exception:
+                pass
+
+        rows = _read_csv(run_dir / "why_not_v2.csv")
+        used_why_not = "why_not_v2.csv"
+        if not rows:
+            rows = _read_csv(run_dir / "why_not.csv")
+            used_why_not = "why_not.csv"
+        if not rows:
+            rows = _read_csv(run_dir / "decision_log.csv")
+        if not rows:
+            continue
+        ready_total += int(run_meta.get("ready_count", 0) or 0)
+        open_attempt_total += int(run_meta.get("open_attempt_count", 0) or 0)
+        open_executed_total += int(run_meta.get("open_executed_count", 0) or 0)
+        open_blocked_total += int(run_meta.get("open_blocked_count", 0) or 0)
+        probe_rows = _read_csv(run_dir / "pullback_probe.csv")
+        scan_rows = _read_csv(run_dir / "pullback_scan_stats.csv")
+        confirm_trace_rows = _read_csv(run_dir / "confirm_signal_trace.csv")
+        confirm_dispatch_rows = _read_csv(run_dir / "confirm_dispatch_probe.csv")
+        confirm_detector_rows = _read_csv(run_dir / "confirm_detector_probe.csv")
+        execution_rows = _read_csv(run_dir / "execution_log.csv")

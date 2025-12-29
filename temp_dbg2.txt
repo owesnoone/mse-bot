@@ -1,0 +1,30 @@
+    # Logs
+    dbg = cfg.get("debug", {}) or {}
+    decision_log_path = str(dbg.get("decision_log_path", "logs/decision_log.csv"))
+    outcome_log_path = str(dbg.get("outcome_log_path", "logs/outcome_log.csv"))
+    scenario_log_path = str(dbg.get("scenario_log_path", "logs/scenario_log.csv"))
+    execution_log_path = str(dbg.get("execution_log_path", "logs/execution_log.csv"))
+    watch_events_path = "logs/watch_events.csv"
+    ensure_parent_dir(decision_log_path)
+    ensure_parent_dir(outcome_log_path)
+    ensure_parent_dir(scenario_log_path)
+    ensure_parent_dir(ui_state_path)
+    ensure_parent_dir(ui_actions_path)
+    ensure_parent_dir(execution_log_path)
+    if unified_events_path:
+        ensure_parent_dir(unified_events_path)
+    # Proof mode files
+    proof_run_id = None
+    proof_dir = None
+    proof_heartbeat_path = None
+    proof_events_path = None
+    proof_errors_path = None
+    if proof_enabled:
+        proof_run_id = f"proof_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
+        proof_dir = os.path.join("logs", "proof", proof_run_id)
+        proof_heartbeat_path = os.path.join(proof_dir, "proof_heartbeat.csv")
+        proof_events_path = os.path.join(proof_dir, "proof_events.csv")
+        proof_errors_path = os.path.join(proof_dir, "proof_errors.csv")
+        ensure_parent_dir(proof_heartbeat_path)
+        ensure_parent_dir(proof_events_path)
+        ensure_parent_dir(proof_errors_path)

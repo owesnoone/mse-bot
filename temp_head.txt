@@ -1,0 +1,520 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import hashlib
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional, Tuple, Callable
+
+import yaml
+
+import pandas as pd
+
+from core.mse import classify_state
+from core.log_headers import (
+    DECISION_LOG_HEADER,
+    EXECUTION_LOG_HEADER,
+    OUTCOME_LOG_HEADER,
+    EVENTS_UNIFIED_HEADER,
+)
+from core.features import structure_bias
+
+from data.feed import make_exchange, fetch_ohlcv_df
+from data.cache_ohlcv import CacheCfg, load_cached
+
+
+# =========================
+# Utils
+# =========================
+
+def _calc_position_size(balance: float, risk_pct: float, entry: float, sl: float) -> tuple[float, float]:
+    """
+    Returns (size_units, risk_amount_usd)
+    risk_pct is in percent, e.g. 1.0 = 1%
+    """
+    b = float(balance)
+    rp = max(0.0, float(risk_pct)) / 100.0
+    e = float(entry)
+    s = float(sl)
+    dist = abs(e - s)
+    if b <= 0 or rp <= 0 or dist <= 0:
+        return 0.0, 0.0
+    risk_amount = b * rp
+    size_units = risk_amount / dist
+    return float(size_units), float(risk_amount)
+
+def _conf_from_edge(edge_value: str) -> int:
+    e = str(edge_value or "").upper().strip()
+    if e == "STRONG":
+        return 75
+    if e == "VALID":
+        return 60
+    if e == "WEAK":
+        return 45
+    return 0
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _utc_iso() -> str:
+    return _utc_now().isoformat()
+
+
+def _ensure_dir(path: str) -> None:
+    if path:
+        os.makedirs(path, exist_ok=True)
+
+
+def _safe_float(x: Any, default: float = 0.0) -> float:
+    try:
+        return float(x)
+    except Exception:
+        return default
+
+
+def _read_yaml(path: str) -> Dict[str, Any]:
+    import yaml
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _append_csv(path: str, header: list[str], row: dict[str, Any]) -> None:
+    _ensure_dir(os.path.dirname(path))
+    exists = os.path.exists(path)
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=header)
+        if not exists:
+            w.writeheader()
+        out = {k: row.get(k, "") for k in header}
+        w.writerow(out)
+
+def _append_jsonl(path: str, rows: list[dict[str, object]]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False))
+            f.write("\n")
+
+def _call_confirm_detector(
+    ctx: dict[str, Any], *, component_trace: bool = False, probe_meta: dict[str, Any] | None = None
+) -> tuple[bool, dict[str, Any]]:
+    """
+    Replay-only shim: invokes confirmation detector if present.
+    Currently best-effort stub that returns no signal but records call.
+    When component_trace=True, emits lightweight component hit/miss stats for reachability mapping.
+    """
+    _ = ctx  # placeholder for future wiring
+    probe_meta = probe_meta or {}
+    components_eval: dict[str, bool] = {}
+
+    def _mark(name: str, value: bool) -> None:
+        components_eval[name] = bool(value)
+
+    if component_trace:
+        side_eff = probe_meta.get("side_effective")
+        bias_val = probe_meta.get("bias_value")
+        _mark("pullback_passed", bool(probe_meta.get("pullback_passed")))
+        _mark("side_known", bool(side_eff))
+        _mark(
+            "bias_aligns_with_side",
+            bool(bias_val is not None and side_eff and ((side_eff.upper() == "LONG" and bias_val > 0) or (side_eff.upper() == "SHORT" and bias_val < 0))),
+        )
+        bars_avail = int(probe_meta.get("ltf_bars_available") or 0)
+        window_used = int(probe_meta.get("confirm_window_used") or 0)
+        _mark("ltf_window_available", bars_avail >= max(1, window_used) if window_used else bars_avail > 0)
+        _mark("anchor_present", bool(probe_meta.get("anchor_present")))
+        _mark("swing_ref_present", bool(probe_meta.get("swing_ref_present")))
+        retr = probe_meta.get("observed_best_retrace")
+        min_ret = probe_meta.get("min_retrace_required")
+        max_ret = probe_meta.get("max_retrace_allowed")
+        if retr is not None and min_ret is not None and max_ret is not None:
+            _mark("retrace_in_bounds", min_ret <= abs(float(retr)) <= max_ret)
+        else:
+            _mark("retrace_in_bounds", False)
+        vol_gate = probe_meta.get("vol_ok")
+        _mark("volatility_ok", bool(vol_gate))
+
+    components_hit = {k: int(v) for k, v in components_eval.items() if v}
+    components_miss = {k: int(not v) for k, v in components_eval.items() if not v}
+    top_miss_component = next(iter(components_miss.keys()), "")
+    meta_out: dict[str, Any] = {
+        "count": 0,
+        "top_strength": None,
+        "components_total": len(components_eval),
+        "components_hit": components_hit,
+        "components_miss": components_miss,
+        "components_eval": {k: int(v) for k, v in components_eval.items()},
+        "top_miss_component": top_miss_component,
+        "top_miss_ratio": 1.0 if components_miss else 0.0,
+        "reason": "no_pattern",
+    }
+    return False, meta_out
+
+
+def _epoch_s(ts: Any) -> int:
+    try:
+        return int(ts.timestamp())
+    except Exception:
+        try:
+            return int(ts)
+        except Exception:
+            return 0
+
+
+def _parse_date(date_str: Optional[str]) -> Optional[datetime]:
+    if not date_str:
+        return None
+    try:
+        # Try ISO format first
+        dt = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except ValueError:
+        try:
+            # Try YYYY-MM-DD
+            return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+
+def _policy_for_symbol(policy_data: dict, symbol: str) -> tuple[list[str], list[str], list[str]]:
+    """
+    Returns (allowed_sides, allowed_states_htf, allowed_states_mtf) for symbol.
+    """
+    root = policy_data.get("policy", policy_data) if policy_data else {}
+    default = root.get("default", root) or {}
+    symbols_map = root.get("symbols", {}) or {}
+    sym_cfg = symbols_map.get(symbol, {}) or {}
+
+    allowed_sides = sym_cfg.get("allowed_sides", default.get("allowed_sides", [])) or []
+    allowed_states_htf = sym_cfg.get("allowed_market_states", default.get("allowed_market_states", [])) or []
+    allowed_states_mtf = sym_cfg.get("allowed_market_states_mtf", default.get("allowed_market_states_mtf", [])) or []
+    allowed_sides = [str(s) for s in allowed_sides]
+    allowed_states_htf = [str(s) for s in allowed_states_htf]
+    allowed_states_mtf = [str(s) for s in allowed_states_mtf]
+    return allowed_sides, allowed_states_htf, allowed_states_mtf
+
+
+def _ltf_seconds(tf: str) -> int:
+    tf = str(tf).strip().lower()
+    if tf.endswith("m"):
+        return int(tf[:-1]) * 60
+    if tf.endswith("h"):
+        return int(tf[:-1]) * 3600
+    if tf.endswith("d"):
+        return int(tf[:-1]) * 86400
+    return 0
+
+
+def _log_event(events_path: str, events: bool, ts_utc: str, symbol: str, event: str, side: str, price: float, r_multiple: Optional[float], equity: float) -> None:
+    _append_csv(
+        events_path,
+        ["ts_utc", "symbol", "event", "side", "price", "r_multiple", "equity"],
+        {
+            "ts_utc": ts_utc,
+            "symbol": symbol,
+            "event": event,
+            "side": side,
+            "price": f"{price:.8f}",
+            "r_multiple": f"{r_multiple:.4f}" if r_multiple is not None else "",
+            "equity": f"{equity:.6f}",
+        },
+    )
+    if events:
+        r_str = f" R={r_multiple:.2f}" if r_multiple is not None else ""
+        print(f"[EVENT] {ts_utc} {event} {side} @{price:.4f}{r_str} equity={equity:.2f}")
+
+
+def _log_event_unified(events_path: str, events: bool, run_id: str, ts_utc: str, symbol: str, event: str, side: str, price: float, r_multiple: Optional[float], equity: float) -> None:
+    _append_csv(
+        events_path,
+        [
+            "ts_utc",
+            "run_id",
+            "symbol",
+            "decision_id",
+            "action_id",
+            "event_type",
+            "side",
+            "price",
+            "qty",
+            "r_multiple",
+            "equity",
+            "confidence_final",
+            "market_state",
+            "fsm_state",
+            "reason",
+            "source",
+        ],
+        {
+            "ts_utc": ts_utc,
+            "run_id": run_id,
+            "symbol": symbol,
+            "decision_id": "",
+            "action_id": "",
+            "event_type": event,
+            "side": side,
+            "price": f"{price:.8f}",
+            "qty": "",
+            "r_multiple": f"{r_multiple:.4f}" if r_multiple is not None else "",
+            "equity": f"{equity:.6f}",
+            "confidence_final": "",
+            "market_state": "",
+            "fsm_state": "",
+            "reason": "",
+            "source": "replay",
+        },
+    )
+
+def _fallback_pullback_candidate(df: pd.DataFrame, side_expected: str, lookback_bars: int) -> tuple[Optional[dict[str, Any]], dict[str, Any]]:
+    debug: dict[str, Any] = {"fallback_used": False}
+    try:
+        if df is None or len(df) == 0 or not side_expected:
+            debug["reason"] = "no_data_or_side"
+            return None, debug
+        lb = max(1, int(lookback_bars or 0))
+        if len(df) < lb:
+            debug["reason"] = "insufficient_ltf_bars"
+            return None, debug
+        slice_df = df.tail(lb)
+        if len(slice_df) == 0:
+            debug["reason"] = "no_bars"
+            return None, debug
+        side_up = str(side_expected).upper()
+        anchor_price = None
+        anchor_ts = None
+        if side_up == "LONG":
+            idx = slice_df["low"].idxmin()
+            anchor_price = float(slice_df.loc[idx, "low"])
+            anchor_ts = idx
+        elif side_up == "SHORT":
+            idx = slice_df["high"].idxmax()
+            anchor_price = float(slice_df.loc[idx, "high"])
+            anchor_ts = idx
+        else:
+            debug["reason"] = "side_unknown"
+            return None, debug
+        if anchor_price is None or anchor_price <= 0:
+            debug["reason"] = "anchor_invalid"
+            return None, debug
+        last_close = float(slice_df["close"].iloc[-1])
+        retrace_pct = 0.0
+        if side_up == "LONG":
+            retrace_pct = (last_close - anchor_price) / anchor_price if anchor_price else 0.0
+        else:
+            retrace_pct = (anchor_price - last_close) / anchor_price if anchor_price else 0.0
+        if abs(retrace_pct) <= 1e-6:
+            debug["reason"] = "zero_retrace"
+            return None, debug
+        candidate = {
+            "side": side_up,
+            "anchor_price": anchor_price,
+            "anchor_ts": anchor_ts.isoformat() if hasattr(anchor_ts, "isoformat") else str(anchor_ts),
+            "retrace_pct": retrace_pct,
+            "strength": retrace_pct,
+            "type": "fallback_swing",
+            "fallback_used": True,
+            "fallback_lookback_bars": lb,
+        }
+        debug.update({
+            "fallback_used": True,
+            "fallback_type": "fallback_swing",
+            "fallback_lookback_bars": lb,
+            "anchor_price": anchor_price,
+            "anchor_ts": candidate["anchor_ts"],
+            "retrace_pct": retrace_pct,
+            "last_close": last_close,
+        })
+        return candidate, debug
+    except Exception as e:
+        debug["reason"] = f"fallback_error:{e}"
+        return None, debug
+
+# why_not schema v2 (replay-only diagnostics)
+WHY_NOT_HEADER = [
+    "ts_utc",
+    "symbol",
+    "decision_action",
+    "entry_status",
+    "trade_ok",
+    "blocked_by",
+    "block_reasons",
+    "confidence_base",
+    "confidence_final",
+    "confidence_effective",
+    "market_state",
+    "entry_raw",
+    "plan_ok",
+    "rr",
+    "policy_blocked",
+    "policy_mode",
+    "policy_reason",
+    "policy_soft_block",
+    "policy_hard_block",
+    "gate_blocked",
+    "risk_blocked",
+    "notes",
+    "htf_state",
+    "mtf_state",
+    "ltf_state",
+    "scenario_state",
+    "scenario_reason",
+    "entry_reason",
+    "entry_blocked_by",
+    "entry_blocked_stage",
+    "plan_present",
+    "plan_reason",
+    "gate_reasons",
+    "risk_reasons",
+    "decision_source",
+    "entry_checks_failed",
+    "entry_thresholds_snapshot",
+    "entry_signal_age_bars",
+    "confirm_age_bars",
+    "confirm_limit_bars",
+    "confirm_seen",
+    "confirm_signal_ts_or_bar",
+    "confirm_strength",
+    "confirm_threshold",
+    "confirm_fail_code",
+    "confirm_debug",
+    "confirm_missing_reason",
+    "confirm_stage",
+    "confirm_signal_found",
+    "confirm_signal_strength",
+    "confirm_signal_age_bars",
+    "confirm_ref_name",
+    "confirm_debug_flags_json",
+    "pullback_seen",
+    "pullback_age_bars",
+    "pullback_limit_bars",
+    "pullback_candidate_seen",
+    "pullback_candidate_type",
+    "pullback_strength",
+    "pullback_threshold",
+    "pullback_side_ok",
+    "pullback_fail_code",
+    "pullback_debug_flags_json",
+    "ltf_context",
+    "timing_ref_age_bars",
+    "timing_ref_limit_bars",
+    "timing_ref_name",
+    "why_not_schema_version",
+]
+
+# pullback probe (replay-only, optional)
+PULLBACK_PROBE_HEADER = [
+    "ts_utc",
+    "decision_id",
+    "symbol",
+    "ltf",
+    "side_expected",
+    "probe_bias_available",
+    "probe_bias_value",
+    "probe_reads_from",
+    "probe_bias_reason_unavailable",
+    "bias_available",
+    "bias_value",
+    "bias_source",
+    "bias_reason_unavailable",
+    "side_fallback_eligible",
+    "side_fallback_rejected_reason",
+    "price_ref",
+    "atr",
+    "swing_ref",
+    "candidate_path",
+    "candidate_stage",
+    "no_candidate_stage",
+    "prereq_fail_code",
+    "candidate_raw_type",
+    "candidate_raw_strength",
+    "candidate_raw_threshold",
+    "candidate_raw_side_ok",
+    "candidate_raw_reason",
+    "call_gate_code",
+    "call_gate_reason",
+    "call_gate_debug_json",
+    "scan_lookback_bars",
+    "scan_window_start_ts",
+    "scan_window_end_ts",
+    "bars_available",
+    "anchor_present",
+    "anchor_type",
+    "anchor_age_bars",
+    "swing_ref_present",
+    "swing_ref_type",
+    "swing_ref_age_bars",
+    "scan_candidates_found",
+    "scan_candidates_after_side",
+    "scan_candidates_after_threshold",
+    "scan_drop_reason_top",
+    "min_retrace_required",
+    "max_retrace_allowed",
+    "observed_best_retrace",
+    "observed_best_strength",
+    "fallback_attempted",
+    "fallback_used",
+    "fallback_rejected",
+    "fallback_reject_reason",
+    "fallback_lookback_bars",
+    "debug_json",
+]
+
+PULLBACK_SCAN_HEADER = [
+    "ts_utc",
+    "decision_id",
+    "symbol",
+    "trace_id",
+    "origin_tag",
+    "side_expected",
+    "side_source",
+    "side_missing_reason",
+    "bias_available",
+    "bias_value",
+    "bias_source",
+    "side_fallback_eligible",
+    "side_fallback_rejected_reason",
+    "anchor_present",
+    "swing_ref_present",
+    "fallback_attempted",
+    "fallback_used",
+    "fallback_rejected",
+    "fallback_reject_reason",
+    "fallback_lookback_bars",
+    "scan_candidates_found",
+    "scan_candidates_after_side",
+    "scan_candidates_after_threshold",
+    "scan_drop_reason_top",
+    "observed_best_strength",
+    "observed_best_retrace",
+    "fix_b_applied",
+    "primary_candidate_present",
+    "fallback_candidate_age_bars",
+    "fallback_retrace_pct",
+]
+
+CONFIRM_TRACE_HEADER = [
+    "trace_id",
+    "ts_utc",
+    "symbol",
+    "side_expected",
+    "side_source",
+    "confirm_fn_called",
+    "confirm_fn_name",
+    "confirm_input_window_bars",
+    "confirm_input_available_bars",
+    "confirm_input_nan_ratio",
+    "confirm_pattern_expected",
+    "confirm_pattern_found",
+    "confirm_raw_signal_strength",
+    "confirm_exit_reason",
+    "confirm_call_path",
+    "confirm_skip_reason",
+    "pullback_source",

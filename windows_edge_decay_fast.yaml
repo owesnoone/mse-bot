@@ -1,0 +1,7 @@
+windows:
+  - name: fast_eth_jul_2022
+    from: 2022-07-01
+    to: 2022-07-31
+  - name: fast_btc_jul_2022
+    from: 2022-07-01
+    to: 2022-07-31

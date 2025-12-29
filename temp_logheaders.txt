@@ -1,0 +1,20 @@
+    "loss_early_cut",
+    "close_negative_after_mfe_x",
+    # unified extras
+    "run_id",
+    "action_id_open",
+    "action_id_close",
+]
+
+EVENTS_UNIFIED_HEADER = [
+    "ts_utc",
+    "run_id",
+    "symbol",
+    "decision_id",
+    "action_id",
+    "event_type",
+    "side",
+    "price",
+    "qty",
+    "r_multiple",
+    "equity",

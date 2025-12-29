@@ -1,0 +1,13 @@
+windows:
+  - symbol: BTC/USDT
+    from: 2022-04-05
+    to: 2022-06-30
+  - symbol: BTC/USDT
+    from: 2022-07-01
+    to: 2022-09-30
+  - symbol: BTC/USDT
+    from: 2022-10-01
+    to: 2022-12-31
+  - symbol: BTC/USDT
+    from: 2023-01-01
+    to: 2023-03-31

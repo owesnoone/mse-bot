@@ -1,0 +1,20 @@
+                getattr(edge.edge, "value", str(edge.edge)),
+                getattr(capital.regime, "value", str(capital.regime)),
+                safe_float(getattr(capital, "leverage", 0.0)),
+                safe_float(getattr(capital, "risk_pct", 0.0)),
+                safe_float(getattr(capital, "position_usd", 0.0)),
+                str(getattr(exec_plan, "action", "")),
+                rs,
+                bs,
+            ],
+        )
+
+    # =========================
+    # vNext evaluation helper
+    # =========================
+
+    async def eval_vnext(symbol: str, hdf, mdf, ldf, deriv):
+        ctx = ScenarioContext(symbol=symbol, htf=htf, mtf=mtf, ltf=ltf)
+        prev = prev_scenario.get(symbol)
+        sc = scenario_engine.evaluate(ctx=ctx, htf_df=hdf, mtf_df=mdf, deriv=deriv, prev=prev)
+        prev_scenario[symbol] = sc

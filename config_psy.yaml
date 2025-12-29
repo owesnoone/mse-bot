@@ -1,0 +1,84 @@
+mode: OBSERVE   # OBSERVE | SHADOW | PAPER | LIVE
+
+telegram:
+  token: "PUT_TELEGRAM_BOT_TOKEN_HERE"
+  chat_id: 0
+  push_mode: "ready"   # none | ready | all
+
+exchange:
+  name: "binance"
+  use_keys: false
+  api_key: ""
+  api_secret: ""
+
+market:
+  symbols: ["BTC/USDT", "ETH/USDT"]
+  htf: "4h"  # Fixed for analysis
+  mtf: "1h"
+  ltf: "15m"
+  ohlcv_limit: 300
+
+engine:
+  poll_seconds: 60
+  conf_delta_show: 10
+
+  allow_states_gate:
+    - "TREND_UP"
+    - "TREND_DOWN"
+    - "PULLBACK_UP"
+    - "PULLBACK_DOWN"
+
+# Execution controls (paper automation)
+execution:
+  paper_auto_open: false   # true = auto open paper trade on READY transition
+  live_armed: false        # LIVE executes only when true (kill-switch)
+
+debug:
+  decision_log_path: "logs/decision_log.csv"
+  outcome_log_path: "logs/outcome_log.csv"
+  scenario_log_path: "logs/scenario_log.csv"
+  paper_log_path: "logs/paper_trades.csv"
+
+trade_state_path: "logs/trade_state.json"
+
+account:
+  balance: 1000
+
+risk:
+  state_path: "logs/risk_state.json"
+  max_risk_per_trade_pct: 0.5
+  risk_pct: 0.5
+
+derivatives:
+  enabled: true  # PSY ON
+  cache_ttl_sec: 60
+  oi_tf: "5m"
+  oi_limit: 200
+  funding_limit: 200
+  z_window: 120
+
+policy:
+  enabled: false
+  path: logs/policy/latest/policy.yaml
+  max_consecutive_sl: 2
+  daily_dd_limit_pct: 2.5
+  cooldown_minutes_after_loss: 30
+  sl_pct_default: 0.004   # 0.4% (fraction)
+
+time_rules:
+  max_ready_minutes: 10
+  max_trade_minutes: 240
+  cooldown_minutes: 30
+
+correlated_groups:
+  - ["BTC/USDT", "ETH/USDT"]
+
+outcome_tracker:
+  enabled: true
+  poll_seconds: 60
+  lookahead_bars_ltf: 600
+  check_every_bars: 3
+  expire_after_hours: 48
+  max_fetch_bars: 3000
+  write_active_snapshots: false
+  snapshot_every_bars: 24

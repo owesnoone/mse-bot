@@ -1,0 +1,4 @@
+replay:
+  out_dir: tmp_missing
+pre_live_check:
+  require_pack_audit: true

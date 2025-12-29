@@ -1,0 +1,30 @@
+    if side == "SHORT":
+        if high >= sl:
+            return ("SL", sl)
+        if low <= tp2:
+            return ("TP2", tp2)
+        if low <= tp1:
+            return ("TP1", tp1)
+        return None
+
+    return None
+
+
+@dataclass
+class PaperPosition:
+    decision_id: str = ""
+    symbol: str = ""
+    side: str = ""  # LONG/SHORT
+    entry_ts_utc: str = ""
+    entry_epoch: int = 0
+    entry_price: float = 0.0  # executed (after slippage/fee)
+    sl_price: float = 0.0
+    tp1_price: float = 0.0
+    tp2_price: float = 0.0
+    size_units: float = 0.0
+    risk_amount_usd: float = 0.0
+    bars_held: int = 0
+
+
+# =========================
+# Data load

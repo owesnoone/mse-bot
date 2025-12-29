@@ -1,0 +1,5 @@
+accounts:
+  owesnoone:
+    exchange: binance
+    markets: [usdm_futures]
+    read_only: true

@@ -1,22 +1,16 @@
-# =========================
-# GLOBAL / TELEGRAM
-# =========================
-telegram:
-  token: "YOUR_TOKEN"
-  chat_id: 0
+mode: OBSERVE   # OBSERVE | SHADOW | PAPER | LIVE
 
-# =========================
-# EXCHANGE
-# =========================
+telegram:
+  token: "PUT_TELEGRAM_BOT_TOKEN_HERE"
+  chat_id: 0
+  push_mode: "ready"   # none | ready | all
+
 exchange:
   name: "binance"
   use_keys: false
   api_key: ""
   api_secret: ""
 
-# =========================
-# MARKET / DATA
-# =========================
 market:
   symbols: ["BTC/USDT", "ETH/USDT"]
   htf: "1h"
@@ -24,179 +18,170 @@ market:
   ltf: "5m"
   ohlcv_limit: 300
 
-# =========================
-# ENGINE (GATE / FSM)
-# =========================
 engine:
-  poll_seconds: 20
-  min_confidence: 55
+  poll_seconds: 60
+  conf_delta_show: 10
+
   allow_states_gate:
-    ["TREND_UP", "TREND_DOWN", "PULLBACK_UP", "PULLBACK_DOWN"]
+    - "TREND_UP"
+    - "TREND_DOWN"
+    - "PULLBACK_UP"
+    - "PULLBACK_DOWN"
 
-# =========================
-# ACCOUNT / CAPITAL
-# =========================
-account:
-  # Approx equity used by capital engine & replay
-  balance: 1000
-
-# =========================
-# EXECUTION
-# =========================
+# Execution controls (paper automation / live dry-run)
 execution:
-  # OBSERVE | SHADOW | PAPER | LIVE
-  mode: "PAPER"
+  paper_auto_open: false   # true = auto open paper trade on READY transition
+  live_armed: false        # LIVE executes only when true (kill-switch)
+  live_confirm_only: true
+  live_would_cooldown_sec: 300
+  live_plan_ttl_sec: 900
+  live_auto_enabled: false
+  live_dry_run: false
+  order_type: market
+  reduce_only_close: true
+  min_seconds_between_opens: 60
+  price_source: mark             # mark|last
+  partial_fill_open_seconds: 20
+  partial_fill_close_seconds: 20
+  partial_fill_min_filled_pct: 0.2
+  exchange_backoff_base_sec: 1
+  exchange_backoff_cap_sec: 60
+  exchange_error_streak_pause: 5
+  exchange_error_pause_seconds: 3600
+  confirm_timeout_sec: 900
+  allow_confirm_only_when_ready: true
 
-  # LIVE safety latch (must be true to open real trades)
-  live_armed: false
+debug:
+  decision_log_path: "logs/decision_log.csv"
+  outcome_log_path: "logs/outcome_log.csv"
+  scenario_log_path: "logs/scenario_log.csv"
+  paper_log_path: "logs/paper_trades.csv"
 
-  # realism knobs (used in SHADOW / PAPER / LIVE)
-  simulate_fees_bps: 3.0
-  simulate_slippage_bps: 1.0
-
-  # Optional: allow OPEN only within these UTC hours (CLOSE always allowed)
-  # allowed_hours_utc: [8, 23]
-
-# =========================
-# EXIT LOGIC (PRIORITY 1)
-# =========================
-exit:
-  # MFE lock: once reached, negative CLOSE is forbidden
-  x_mfe_lock_r: 0.6
-
-  # minimal allowed exit R after lock (0 = BE)
-  min_exit_r: 0.0
-
-  # BE buffer expressed in R (fees + slippage if needed)
-  be_buffer_r: 0.0
-
-  # SOFT invalidation requirements
-  soft_hits_required: 2
-
-  # forbid CLOSE (except HARD) before N LTF bars
-  min_bars_after_entry: 4
-
-  # TIME EXIT
-  time_exit_bars: 120
-  time_exit_only_if_mfe_lt_r: 0.6
-
-# =========================
-# RUNNER (SECOND LEG)
-# =========================
-runner:
-  enabled: true
-
-  # fraction closed at TP1
-  tp1_fraction: 0.6
-
-  # remaining fraction held as runner
-  runner_fraction: 0.4
-
-  # runner ignores SOFT weakening
-  runner_close_soft: false
-
-  # very late exit for runner
-  runner_time_exit_bars: 240
-
-# =========================
-# RISK / KILL-SWITCH
-# =========================
-risk:
-  state_path: "logs/risk_state.json"
-
-  # hard stops
-  max_consecutive_sl: 2
-  daily_dd_limit_pct: 2.5
-  cooldown_minutes_after_loss: 30
-
-  # sizing limits
-  max_risk_per_trade_pct: 0.5
-
-  # anti-overtrading
-  max_trades_per_day: 3
-
-# =========================
-# TIME RULES (TRADE-LEVEL)
-# =========================
-time_rules:
-  # does NOT kill scenario, only trade
-  max_ready_minutes: 10
-  max_trade_minutes: 240
-  cooldown_minutes: 30
-
-# =========================
-# TRADE STATE
-# =========================
 trade_state_path: "logs/trade_state.json"
 
-# =========================
-# CORRELATION / EXPOSURE
-# =========================
-correlated_groups:
-  - ["BTC/USDT", "ETH/USDT"]
+account:
+  balance: 1000
 
-# =========================
-# DERIVATIVE FEATURES (OPTIONAL)
-# =========================
+risk:
+  state_path: "logs/risk_state.json"
+  max_risk_per_trade_pct: 0.5
+  risk_pct: 0.5
+
 derivatives:
+  enabled: false
+  cache_ttl_sec: 60
   oi_tf: "5m"
   oi_limit: 200
   funding_limit: 200
   z_window: 120
 
-# =========================
-# OUTCOME TRACKER (PAPER / SHADOW)
-# =========================
+policy:
+  enabled: false
+  path: logs/policy/latest/policy.yaml
+  mode: STRICT  # STRICT | RESEARCH
+  max_consecutive_sl: 2
+  daily_dd_limit_pct: 2.5
+  cooldown_minutes_after_loss: 30
+  sl_pct_default: 0.004   # 0.4% (fraction)
+
+single_instance:
+  enabled: true
+  lock_path: "./run/mse.lock"
+  stale_kill: false
+  stale_timeout_sec: 60
+
+proof_mode:
+  enabled: false
+  dry_run_required: true
+  duration_hours: 8
+  report_chat_id: null
+  heartbeat_minutes: 5
+  summary_minutes: 60
+  crash_alerts: true
+  max_errors_per_hour: 3
+  auto_resume_on_start: true
+  stop_after_completion: false
+  after_completion_action: "NONE"   # NONE | PAUSE | EXIT
+  heartbeat_to_tg: true
+  heartbeat_to_csv: true
+  heartbeat_tg_every_n: 3
+
+runner:
+  enabled: true
+
+events:
+  unified_enabled: true
+
+time_rules:
+  max_ready_minutes: 10
+  max_trade_minutes: 240
+  cooldown_minutes: 30
+
+correlated_groups:
+  - ["BTC/USDT", "ETH/USDT"]
+
 outcome_tracker:
   enabled: true
   poll_seconds: 60
-
-  # how far ahead to evaluate outcomes on LTF
   lookahead_bars_ltf: 600
-
-  # evaluate every N bars
   check_every_bars: 3
-
-  # expire decisions after N hours
   expire_after_hours: 48
-
-  # cap on exchange fetch for outcomes
   max_fetch_bars: 3000
-
-  # keep CSV small
   write_active_snapshots: false
   snapshot_every_bars: 24
 
-  auto_close_on_hit_paper: true
-  auto_close_on_hit_live: false
+derivatives:
+  provider: "binance_usdm"
+  symbol_map: "auto"
+  oi_tf: "5m"
+  oi_limit: 200
+  funding_limit: 200
+  z_window: 120
 
-  outcome_log_path: "logs/outcome_log.csv"
-  trade_state_path: "logs/trade_state.json"
-
-# =========================
-# REPLAY / REGRESSION
-# =========================
-replay:
-  cache_root: "data_cache/ohlcv"
-  bar_fill_policy: "worst"   # worst | best
-
-regress:
+watch:
   enabled: true
-  epochs:
-    - name: "trend_2020_2021"
-      from: "2020-01-01"
-      to: "2021-12-31"
-    - name: "chop_2022"
-      from: "2022-01-01"
-      to: "2022-12-31"
-    - name: "mixed_2023_2024"
-      from: "2023-01-01"
-      to: "2024-12-31"
+  global: false
+  default_symbols: []
+  min_interval_sec: 90
+  per_type_interval_sec: 90
+  conf_buckets: [0, 35, 55, 70, 100]
+  notify_on:
+    control: true
+    primary: true
+    market_state: true
+    ltf_ready: true
+    conf_bucket: true
 
-# =========================
-# DEBUG / LOGS
-# =========================
-debug:
-  decision_log_path: "logs/decision_log.csv"
-  outcome_log_path: "logs/outcome_log.csv"
-  scenario_log_path: "logs/scenario_log.csv"
+replay:
+  enabled: false
+  force_logs: true
+  force_paper: true
+  auto_open: true
+  permissive: false
+  ignore_policy: false
+  override_mode: "PAPER"
+  log_every_n_bars: 50
+  summary_enabled: true
+  pullback_probe: false
+  confidence_offset: -15
+  allow_htf_states_extra: []
+  allow_entry_raw_open: true
+  pullback_fix_a:
+    enabled: false
+    fallback_anchor: swing
+    fallback_lookback_bars: 64
+    allow_bias_side_fallback: false
+  open_like_actions: ["READY", "OPEN", "WOULD_OPEN"]
+  why_not_enabled: true
+  why_not_log_every_n_bars: 50
+  assert_live_compute_path: false
+  htf: "4h"
+  mtf: "1h"
+  ltf: "15m"
+  warmup_bars: 300
+  max_bars: 0          # 0 = use all cached bars
+  out_dir: "logs/replay"
+  initial_equity_usd: 1000
+  fee_bps: 2.0
+  slippage_bps: 1.0
+  expire_after_hours: 72

@@ -1,0 +1,25 @@
+                        except Exception as e:
+                            runner_tick_error_count += 1
+                            log_exec_simple(s, "RUNNER_TICK_ERROR", reason=str(e), ok=False)
+                            write_runner_proof_snapshot()
+
+                    if entry_view == "READY" and trade_ok and plan:
+                        last_ready_plan[s] = dict(plan)
+
+                        did = str(plan["decision_id"])
+                        if did not in decision_ids:
+                            decision_ids.add(did)
+                            append_csv_row(
+                                decision_log_path,
+                                decision_header,
+                                [
+                                    utc_iso(),
+                                    did,
+                                    s,
+                                    htf,
+                                    mtf,
+                                    ltf,
+                                    current_trade_mode(),
+                                    str(getattr(state, "value", state)),
+                                    str(plan.get("side", "")),
+                                    int(conf),

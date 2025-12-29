@@ -1,0 +1,20 @@
+            corr_reason = reason
+
+        # 3) Evaluate edge
+        edge = edge_engine.evaluate(
+            scenario=scn,
+            mtf_df=m_slice,
+            ltf_df=l_slice,
+            deriv=None,
+            correlation_ok=correlation_ok,
+            session_ok=True,
+        )
+
+        # 4) Capital plan
+        cap = capital_engine.choose(equity_usd=equity, edge=edge)
+
+        # 5) Exec plan (OPEN/HOLD/CLOSE)
+        in_position = open_pos is not None
+        plan = exec_engine.decide(
+            scenario=scn,
+            edge=edge,

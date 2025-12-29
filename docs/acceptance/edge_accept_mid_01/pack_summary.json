@@ -1,0 +1,262 @@
+{
+  "pack_id": "edge_accept_mid_01",
+  "runs_total": 4,
+  "runs_with_trades": 4,
+  "avg_trades_per_run": 90.0,
+  "top_htf_states_overall": [
+    [
+      "RANGE",
+      994
+    ],
+    [
+      "TRANSITION",
+      49
+    ],
+    [
+      "TREND_DOWN",
+      49
+    ],
+    [
+      "TREND_UP",
+      14
+    ]
+  ],
+  "top_decision_sources_overall": [
+    [
+      "entry_not_ready",
+      1080
+    ],
+    [
+      "scenario_none",
+      44
+    ]
+  ],
+  "runs_by_symbol": {
+    "BTC/USDT": {
+      "runs_total": 2,
+      "runs_with_trades": 2,
+      "avg_trades": 78.0,
+      "avg_r_mean": 0.09891491045648064,
+      "max_dd_pct_max": 48.45582930176424,
+      "return_pct_sum": 206.71582110072177,
+      "share_htf_range": 1.0
+    },
+    "ETH/USDT": {
+      "runs_total": 2,
+      "runs_with_trades": 2,
+      "avg_trades": 102.0,
+      "avg_r_mean": 0.16199094381725695,
+      "max_dd_pct_max": 50.88487719213578,
+      "return_pct_sum": 304.65219578877435,
+      "share_htf_range": 1.0
+    }
+  },
+  "runs_by_window": {
+    "mid_jul_aug_2022__BTCUSDT": {
+      "runs": 1,
+      "runs_with_trades": 1,
+      "trades_total": 96,
+      "avg_trades": 96.0,
+      "avg_r_mean": -0.04262395682441426,
+      "max_dd_pct_max": 48.45582930176424,
+      "return_pct_sum": -43.66199851351088,
+      "share_htf_range": 1.0,
+      "htf_top1": "RANGE"
+    },
+    "mid_jul_aug_2022__ETHUSDT": {
+      "runs": 1,
+      "runs_with_trades": 1,
+      "trades_total": 72,
+      "avg_trades": 72.0,
+      "avg_r_mean": 0.241494410539438,
+      "max_dd_pct_max": 41.98260141702923,
+      "return_pct_sum": 109.44549798778654,
+      "share_htf_range": 1.0,
+      "htf_top1": "RANGE"
+    },
+    "mid_aug_sep_2022__BTCUSDT": {
+      "runs": 1,
+      "runs_with_trades": 1,
+      "trades_total": 60,
+      "avg_trades": 60.0,
+      "avg_r_mean": 0.24045377773737553,
+      "max_dd_pct_max": 47.025819356048615,
+      "return_pct_sum": 250.37781961423264,
+      "share_htf_range": 1.0,
+      "htf_top1": "RANGE"
+    },
+    "mid_aug_sep_2022__ETHUSDT": {
+      "runs": 1,
+      "runs_with_trades": 1,
+      "trades_total": 132,
+      "avg_trades": 132.0,
+      "avg_r_mean": 0.08248747709507592,
+      "max_dd_pct_max": 50.88487719213578,
+      "return_pct_sum": 195.20669780098783,
+      "share_htf_range": 1.0,
+      "htf_top1": "RANGE"
+    }
+  },
+  "share_htf_range_in_trade_runs": 1.0,
+  "note_if_range_dominates_trade_runs": true,
+  "range_dominance_examples": [
+    {
+      "window_name": "mid_jul_aug_2022__BTCUSDT",
+      "symbol": "BTC/USDT",
+      "trades": 96,
+      "htf_top1_ratio": 0.06780837769034946,
+      "top_source1": "entry_not_ready",
+      "avg_r": -0.04262395682441426,
+      "max_dd_pct": 48.45582930176424,
+      "return_pct": -43.66199851351088
+    },
+    {
+      "window_name": "mid_jul_aug_2022__ETHUSDT",
+      "symbol": "ETH/USDT",
+      "trades": 72,
+      "htf_top1_ratio": 0.03587132608192548,
+      "top_source1": "entry_not_ready",
+      "avg_r": 0.241494410539438,
+      "max_dd_pct": 41.98260141702923,
+      "return_pct": 109.44549798778654
+    },
+    {
+      "window_name": "mid_aug_sep_2022__BTCUSDT",
+      "symbol": "BTC/USDT",
+      "trades": 60,
+      "htf_top1_ratio": 0.058319833371904654,
+      "top_source1": "entry_not_ready",
+      "avg_r": 0.24045377773737553,
+      "max_dd_pct": 47.025819356048615,
+      "return_pct": 250.37781961423264
+    }
+  ],
+  "top_policy_reasons_overall": [],
+  "top_scenario_states_overall": [
+    [
+      "ACTIVE",
+      955
+    ]
+  ],
+  "top_entry_raw_overall": [
+    [
+      "UNKNOWN",
+      764
+    ]
+  ],
+  "overall_metrics": {
+    "avg_r_mean": 0.1304529271368688,
+    "max_dd_pct_max": 50.88487719213578,
+    "return_pct_sum": 511.3680168894962
+  },
+  "range_trade_paradox": {
+    "range_dominates": true,
+    "runs_range_top1": 4,
+    "runs_total": 4,
+    "trades_in_range_runs": 360,
+    "avg_r_in_range_runs": 0.1304529271368688,
+    "avg_r_in_non_range_runs": 0,
+    "note": "RANGE is top1 in trade runs"
+  },
+  "executed_open_sanity": {
+    "opens_executed_total": 360,
+    "trades_total": 360,
+    "violations": []
+  },
+  "top_loss_examples": [
+    {
+      "window_name": "mid_jul_aug_2022__BTCUSDT",
+      "symbol": "BTC/USDT",
+      "trades": 96,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.06780837769034946,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": -0.04262395682441426,
+      "max_dd_pct": 48.45582930176424,
+      "return_pct": -43.66199851351088
+    },
+    {
+      "window_name": "mid_jul_aug_2022__ETHUSDT",
+      "symbol": "ETH/USDT",
+      "trades": 72,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.03587132608192548,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": 0.241494410539438,
+      "max_dd_pct": 41.98260141702923,
+      "return_pct": 109.44549798778654
+    },
+    {
+      "window_name": "mid_aug_sep_2022__ETHUSDT",
+      "symbol": "ETH/USDT",
+      "trades": 132,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.06803980560055543,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": 0.08248747709507592,
+      "max_dd_pct": 50.88487719213578,
+      "return_pct": 195.20669780098783
+    }
+  ],
+  "top_gain_examples": [
+    {
+      "window_name": "mid_aug_sep_2022__BTCUSDT",
+      "symbol": "BTC/USDT",
+      "trades": 60,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.058319833371904654,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": 0.24045377773737553,
+      "max_dd_pct": 47.025819356048615,
+      "return_pct": 250.37781961423264
+    },
+    {
+      "window_name": "mid_aug_sep_2022__ETHUSDT",
+      "symbol": "ETH/USDT",
+      "trades": 132,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.06803980560055543,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": 0.08248747709507592,
+      "max_dd_pct": 50.88487719213578,
+      "return_pct": 195.20669780098783
+    },
+    {
+      "window_name": "mid_jul_aug_2022__ETHUSDT",
+      "symbol": "ETH/USDT",
+      "trades": 72,
+      "htf_top1": "RANGE",
+      "htf_top1_ratio": 0.03587132608192548,
+      "top_source1": "entry_not_ready",
+      "policy_soft_top1_reason": "",
+      "avg_r": 0.241494410539438,
+      "max_dd_pct": 41.98260141702923,
+      "return_pct": 109.44549798778654
+    }
+  ],
+  "probe_class_counts": [],
+  "probe_top_prereq_overall": [],
+  "sanity_checks": {
+    "runs_expected": 4,
+    "runs_actual": 4,
+    "missing_runs": [],
+    "opens_executed_total": 360,
+    "trades_total": 360,
+    "opens_eq_trades_everywhere": true
+  },
+  "reuse_hits": 0,
+  "reuse_misses": 4,
+  "reuse_hit_ratio": 0.0,
+  "preset": "fast",
+  "planned_runs": 4,
+  "executed_runs": 4,
+  "fast_rules": {
+    "max_windows": 2,
+    "max_symbols": 2
+  }
+}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+import numpy as np
 
 import pandas as pd
 
@@ -124,6 +125,21 @@ def _compute_feats(df: pd.DataFrame) -> tuple[MSEFeatures, int]:
     return feat, conf
 
 
+def _normalized_slope(df: pd.DataFrame, window: int = 120) -> float:
+    try:
+        if df is None or len(df) < window:
+            return 0.0
+        c = df["close"].iloc[-window:].to_numpy()
+        if len(c) < window:
+            return 0.0
+        x = np.arange(len(c))
+        slope, _ = np.polyfit(x, c, 1)
+        ref = float(c[-1]) if float(c[-1]) != 0 else 1.0
+        return float(slope / ref)
+    except Exception:
+        return 0.0
+
+
 def classify_state(
     htf: pd.DataFrame,
     ltf: pd.DataFrame,
@@ -138,15 +154,82 @@ def classify_state(
     hv = float(getattr(hfeat, "vol_conf", 0.0))
     hc = float(getattr(hfeat, "compression", 1.0))
     li = float(getattr(lfeat, "impulse", 0.0))
+    slope_abs_local = abs(_normalized_slope(htf, 60))
+    slope_abs_short = abs(_normalized_slope(htf, 120))
+    slope_abs_mid = abs(_normalized_slope(htf, 240))
+    slope_abs_long = abs(_normalized_slope(htf, 360))
+    recent_move_60 = 0.0
+    recent_move_120 = 0.0
+    try:
+        if _has_cols(htf, ("close",)) and _safe_len(htf) >= 120:
+            c = htf["close"]
+            recent_move_120 = abs(float(c.iloc[-1]) - float(c.iloc[-120])) / max(float(c.iloc[-120]), 1e-9)
+            if _safe_len(htf) >= 60:
+                recent_move_60 = abs(float(c.iloc[-1]) - float(c.iloc[-60])) / max(float(c.iloc[-60]), 1e-9)
+    except Exception:
+        recent_move_60 = 0.0
+        recent_move_120 = 0.0
+
+    hi_prev = hi
+    li_prev = li
+    try:
+        if _safe_len(htf) >= 240:
+            prev_slice_htf = htf.iloc[-240:-120]
+            hi_prev = float(impulse_score(prev_slice_htf, 20))
+        if _safe_len(ltf) >= 240:
+            prev_slice_ltf = ltf.iloc[-240:-120]
+            li_prev = float(impulse_score(prev_slice_ltf, 20))
+    except Exception:
+        hi_prev = hi
+        li_prev = li
 
     state: MarketState = MarketState.TRANSITION
     conf_base = int(hconf)
 
-    if hb == +1 and lb == -1 and li > 1.0:
+    # Regime scores for fallback heuristics
+    trend_score = max(0.0, hi) + 0.5 * abs(hb) + max(0.0, hv - 1.0) + max(0.0, li) * 0.25
+    range_score = max(0.0, 1.2 - abs(hb)) + max(0.0, 1.0 - hi) + max(0.0, (1.05 - hc) * 2.0)
+    range_score_adj = range_score
+    range_score_adj += max(0.0, (0.004 - slope_abs_short)) * 500.0
+    range_score_adj += max(0.0, (0.004 - slope_abs_mid)) * 300.0
+    range_score_adj += max(0.0, (0.003 - slope_abs_local)) * 200.0
+
+    # RANGE rules (A/B)
+    range_rule_a = (slope_abs_short < 0.0015 and slope_abs_mid < 0.0015) and (
+        (hi < 1.0) or (hc < 1.0 and hv <= 1.0)
+    )
+    range_rule_b = (hc < 0.9) and (hv <= 1.1) and (slope_abs_short < 0.0020) and (slope_abs_long < 0.0020)
+    range_rule_c = (slope_abs_short < 0.0025 and slope_abs_mid < 0.0025) and (range_score >= trend_score)
+    range_rule_d = (recent_move_120 < 0.05) and (slope_abs_short < 0.0035) and (hi < 1.3 or hc < 1.05)
+    range_rule_flat = (slope_abs_short < 0.0025 and slope_abs_mid < 0.0035 and recent_move_120 < 0.15)
+    range_rule_flat = range_rule_flat or (slope_abs_short < 0.0015 and recent_move_60 < 0.05)
+    range_rule_flat = range_rule_flat or (slope_abs_local < 0.0012 and recent_move_60 < 0.04)
+
+    transition_rule = (
+        ((hi_prev > 1.5 and hi < 1.0) or (li_prev > 1.5 and li < 0.8) or (hb != 0 and lb != 0 and hb != lb))
+        and (slope_abs_short < 0.0020 or slope_abs_mid < 0.0020 or hc < 1.0)
+    )
+    transition_rule = transition_rule or (
+        (slope_abs_long > 0.0035 and slope_abs_short < 0.0018)
+        and (hi < 1.2 or hc < 1.0 or recent_move_60 < 0.03)
+    )
+    transition_rule = transition_rule or (
+        (slope_abs_local < 0.0012 and slope_abs_short > 0.0025 and recent_move_60 < 0.04)
+    )
+
+    if range_rule_a or range_rule_b or range_rule_c or range_rule_d or range_rule_flat:
+        state = MarketState.RANGE
+        conf_base = int(min(hconf, lconf))
+
+    elif transition_rule:
+        state = MarketState.TRANSITION
+        conf_base = int(min(hconf, lconf))
+
+    elif hb == +1 and lb == -1 and li > 0.8:
         state = MarketState.PULLBACK_UP
         conf_base = int(min(hconf, lconf))
 
-    elif hb == -1 and lb == +1 and li > 1.0:
+    elif hb == -1 and lb == +1 and li > 0.8:
         state = MarketState.PULLBACK_DOWN
         conf_base = int(min(hconf, lconf))
 
@@ -183,6 +266,17 @@ def classify_state(
             last_move = 0.0
         state = MarketState.DISTRIBUTION if last_move > 0 else MarketState.ACCUMULATION
         conf_base = int(hconf)
+
+    # If slope is flat-ish and range score outweighs trend score, downgrade to RANGE.
+    if state in {
+        MarketState.TREND_UP,
+        MarketState.TREND_DOWN,
+        MarketState.PULLBACK_UP,
+        MarketState.PULLBACK_DOWN,
+    }:
+        if (range_score_adj > trend_score) and (slope_abs_short < 0.0045 or recent_move_120 < 0.25):
+            state = MarketState.RANGE
+            conf_base = int(min(hconf, lconf))
 
     conf_final, _, _, _ = _apply_psychology_confidence(
         conf_base=int(conf_base),

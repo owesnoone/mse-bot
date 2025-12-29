@@ -1,0 +1,20 @@
+  balance: 1000
+risk:
+  state_path: logs/risk_state.json
+  max_risk_per_trade_pct: 0.5
+  risk_pct: 0.5
+  paused: false
+  max_daily_dd_pct: 50
+  max_consecutive_sl: 99
+  cooldown_minutes: 0
+policy:
+  enabled: true
+  path: logs/policy/latest/policy.yaml
+  mode: RESEARCH
+  max_consecutive_sl: 2
+  daily_dd_limit_pct: 2.5
+  cooldown_minutes_after_loss: 30
+  sl_pct_default: 0.004
+single_instance:
+  enabled: true
+  lock_path: ./run/mse.lock

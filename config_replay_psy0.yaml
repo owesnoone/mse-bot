@@ -1,0 +1,46 @@
+mode: REPLAY
+
+exchange:
+  name: "binance"
+  use_keys: false
+  api_key: ""
+  api_secret: ""
+
+market:
+  symbols: ["BTC/USDT", "ETH/USDT", "SOL/USDT", "BNB/USDT"]
+  htf: "4h"
+  mtf: "1h"
+  ltf: "15m"
+
+replay:
+  htf: "4h"
+  mtf: "1h"
+  ltf: "15m"
+  warmup_bars: 300
+  max_bars: 0          # 0 = use all cached bars
+  out_dir: "logs/replay"
+  initial_equity_usd: 1000
+  fee_bps: 2.0
+  slippage_bps: 1.0
+  expire_after_hours: 72
+
+execution:
+  paper_auto_open: true
+  sl_pct_default: 0.4     # percent
+  tp1_r: 1.5
+  tp2_r: 2.5
+
+risk:
+  max_risk_per_trade_pct: 0.5
+  risk_pct: 0.5
+
+derivatives:
+  enabled: false
+  cache_ttl_sec: 60
+  oi_tf: "5m"
+  oi_limit: 200
+  funding_limit: 200
+  z_window: 120
+
+data_cache:
+  ohlcv_root: "data_cache/ohlcv"

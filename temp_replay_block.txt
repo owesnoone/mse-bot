@@ -1,0 +1,30 @@
+                    bars_held=0,
+                )
+                exposure.set_open(symbol, side)
+
+                # Equity point (trade opened)
+                dd_pct = 0.0
+                if peak_equity > 0:
+                    dd_pct = (peak_equity - equity) / peak_equity * 100.0
+                _append_csv(
+                    equity_path,
+                    EQUITY_HEADER,
+                    {
+                        "ts_utc": now_iso,
+                        "equity_usd": f"{equity:.6f}",
+                        "peak_equity_usd": f"{peak_equity:.6f}",
+                        "dd_pct": f"{dd_pct:.4f}",
+                        "open_trade": "1",
+                    },
+                )
+
+        if not logged:
+            replay_log.append({
+                "ts": now_iso,
+                "scenario": scn.state.value,
+                "side": scn.side,
+                "edge": edge.edge.value,
+                "decision_action": decision_action,
+                "executed_action": executed_action,
+                "blocked_by": blocked_by,
+                "block_reasons": block_reasons,

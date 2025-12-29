@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "hash_algo": "sha256",
+  "resolved_config_hash": "865fe5cd20b7569c92584ec6e9bfe8a148cf9eaf3f95b718fefca25bb4f68a0d",
+  "created_utc": "2025-12-29T08:17:08.291345+00:00",
+  "created_by": "check_integrity",
+  "config_paths": [
+    "config.yaml"
+  ],
+  "notes": "no secrets stored",
+  "sanitized_config": {
+    "mode": "LIVE",
+    "telegram": {
+      "token": "<REDACTED>",
+      "chat_id": 594479617,
+      "push_mode": "ready"
+    },
+    "exchange": {
+      "name": "binance",
+      "use_keys": false,
+      "api_key": "<REDACTED>",
+      "api_secret": ""
+    },
+    "market": {
+      "symbols": [
+        "ETH/USDT"
+      ],
+      "htf": "4h",
+      "mtf": "1h",
+      "ltf": "15m",
+      "ohlcv_limit": 300
+    },
+    "engine": {
+      "poll_seconds": 60,
+      "conf_delta_show": 10,
+      "allow_states_gate": [
+        "TREND_UP",
+        "TREND_DOWN",
+        "PULLBACK_UP",
+        "PULLBACK_DOWN"
+      ]
+    },
+    "execution": {
+      "paper_auto_open": false,
+      "live_armed": true,
+      "live_confirm_only": true,
+      "live_would_cooldown_sec": 300,
+      "live_plan_ttl_sec": 900,
+      "live_auto_enabled": true,
+      "live_dry_run": false,
+      "live_lite": true,
+      "order_type": "market",
+      "reduce_only_close": true,
+      "min_seconds_between_opens": 1,
+      "price_source": "mark",
+      "partial_fill_open_seconds": 5,
+      "partial_fill_close_seconds": 5,
+      "partial_fill_min_filled_pct": 0.2,
+      "exchange_backoff_base_sec": 1,
+      "exchange_backoff_cap_sec": 60,
+      "exchange_error_streak_pause": 5,
+      "exchange_error_pause_seconds": 3600,
+      "confirm_timeout_sec": 60,
+      "allow_confirm_only_when_ready": true
+    },
+    "trade_mode_active": "NORMAL",
+    "trade_modes": {
+      "NORMAL": {
+        "risk_per_trade_pct": 0.75,
+        "max_dd_from_peak_pct": 15,
+        "max_consecutive_sl": 4,
+        "max_trades_total": 999999
+      },
+      "AGGRO": {
+        "risk_per_trade_pct": 4.0,
+        "max_dd_from_peak_pct": 8,
+        "max_consecutive_sl": 2,
+        "max_trades_total": 20,
+        "auto_off_to": "NORMAL",
+        "auto_off_pause": true
+      }
+    },
+    "debug": {
+      "decision_log_path": "logs/decision_log.csv",
+      "outcome_log_path": "logs/outcome_log.csv",
+      "scenario_log_path": "logs/scenario_log.csv",
+      "paper_log_path": "logs/paper_trades.csv",
+      "heartbeat_log_path": "logs/heartbeat_log.csv"
+    },
+    "trade_state_path": "logs/trade_state.json",
+    "account": {
+      "balance": 1000
+    },
+    "risk": {
+      "state_path": "logs/risk_state.json",
+      "base_risk_pct": 0.01,
+      "dd_risk_map": [
+        {
+          "dd_gte": 0.0,
+          "risk_pct": 10.0
+        },
+        {
+          "dd_gte": 0.15,
+          "risk_pct": 7.0
+        },
+        {
+          "dd_gte": 0.25,
+          "risk_pct": 5.0
+        },
+        {
+          "dd_gte": 0.35,
+          "risk_pct": 3.0
+        },
+        {
+          "dd_gte": 0.45,
+          "risk_pct": 1.0
+        }
+      ],
+      "max_risk_per_trade_pct": 0.5,
+      "risk_pct": 0.5,
+      "paused": false,
+      "max_daily_dd_pct": 50,
+      "max_consecutive_sl": 99,
+      "cooldown_minutes": 0
+    },
+    "policy": {
+      "enabled": true,
+      "path": "logs/policy/latest/policy.yaml",
+      "mode": "STRICT",
+      "max_consecutive_sl": 2,
+      "daily_dd_limit_pct": 2.5,
+      "cooldown_minutes_after_loss": 30,
+      "sl_pct_default": 0.004
+    },
+    "single_instance": {
+      "enabled": true,
+      "lock_path": "./run/mse.lock",
+      "stale_kill": false,
+      "stale_timeout_sec": 60
+    },
+    "proof_mode": {
+      "enabled": true,
+      "dry_run_required": true,
+      "duration_hours": 8,
+      "report_chat_id": null,
+      "heartbeat_minutes": 5,
+      "summary_minutes": 60,
+      "crash_alerts": true,
+      "max_errors_per_hour": 3,
+      "auto_resume_on_start": true,
+      "stop_after_completion": false,
+      "after_completion_action": "NONE",
+      "heartbeat_to_tg": true,
+      "heartbeat_to_csv": true,
+      "heartbeat_tg_every_n": 3
+    },
+    "runner": {
+      "enabled": true
+    },
+    "events": {
+      "unified_enabled": true
+    },
+    "time_rules": {
+      "max_ready_minutes": 10,
+      "max_trade_minutes": 240,
+      "cooldown_minutes": 30
+    },
+    "correlated_groups": [
+      [
+        "BTC/USDT",
+        "ETH/USDT"
+      ]
+    ],
+    "outcome_tracker": {
+      "enabled": true,
+      "poll_seconds": 60,
+      "lookahead_bars_ltf": 600,
+      "check_every_bars": 3,
+      "expire_after_hours": 48,
+      "max_fetch_bars": 3000,
+      "write_active_snapshots": false,
+      "snapshot_every_bars": 24
+    },
+    "derivatives": {
+      "provider": "binance_usdm",
+      "symbol_map": "auto",
+      "oi_tf": "5m",
+      "oi_limit": 200,
+      "funding_limit": 200,
+      "z_window": 120,
+      "enabled": false,
+      "cache_ttl_sec": 60
+    },
+    "replay": {
+      "enabled": false,
+      "force_logs": true,
+      "force_paper": true,
+      "auto_open": true,
+      "permissive": false,
+      "ignore_policy": false,
+      "override_mode": "PAPER",
+      "log_every_n_bars": 50,
+      "summary_enabled": true,
+      "pullback_probe": false,
+      "confidence_offset": -15,
+      "allow_htf_states_extra": [],
+      "allow_entry_raw_open": true,
+      "pullback_fix_a": {
+        "enabled": false,
+        "fallback_anchor": "swing",
+        "fallback_lookback_bars": 64
+      },
+      "open_like_actions": [
+        "READY",
+        "OPEN",
+        "WOULD_OPEN"
+      ],
+      "why_not_enabled": true,
+      "why_not_log_every_n_bars": 50,
+      "assert_live_compute_path": false,
+      "htf": "4h",
+      "mtf": "1h",
+      "ltf": "15m",
+      "warmup_bars": 300,
+      "max_bars": 0,
+      "out_dir": "logs/replay",
+      "initial_equity_usd": 1000,
+      "fee_bps": 2.0,
+      "slippage_bps": 1.0,
+      "expire_after_hours": 72
+    },
+    "watch": {
+      "enabled": true,
+      "global": false,
+      "default_symbols": [],
+      "min_interval_sec": 90,
+      "per_type_interval_sec": 90,
+      "conf_buckets": [
+        0,
+        35,
+        55,
+        70,
+        100
+      ],
+      "notify_on": {
+        "control": true,
+        "primary": true,
+        "market_state": true,
+        "ltf_ready": true,
+        "conf_bucket": true
+      }
+    },
+    "account_snapshot": {
+      "enabled": true,
+      "interval_sec": 300,
+      "stale_sec": 900,
+      "fail_pause": true,
+      "recover_resume": true,
+      "tg_dedupe_sec": 600,
+      "max_consecutive_fail": 2,
+      "request_timeout_sec": 10
+    },
+    "ledger": {
+      "enabled": true,
+      "reconcile_on_snapshot": true,
+      "reconcile_interval_sec": 300,
+      "drift_warn_usd": 5.0,
+      "drift_warn_pct": 0.5,
+      "drift_hard_usd": 25.0,
+      "drift_hard_pct": 2.0,
+      "allow_adjustment": false,
+      "tg_dedupe_sec": 900
+    },
+    "pre_live_check": {
+      "enabled": true,
+      "heartbeat_stale_sec": 900,
+      "snapshot_stale_sec": 900,
+      "require_pack_audit": true,
+      "require_replay_go": true,
+      "fail_if_paused": true,
+      "live_risk_pct_max": 2.0,
+      "tg_dedupe_sec": 600,
+      "request_timeout_sec": 10
+    },
+    "_integrity": {
+      "config_path": "config.yaml",
+      "profile": "owesnoone",
+      "profiles_dir": "configs/profiles",
+      "prefer_file_secrets": true,
+      "secrets_source": "file"
+    }
+  }
+}

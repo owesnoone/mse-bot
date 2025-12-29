@@ -1,0 +1,170 @@
+mode: LIVE_AUTO
+telegram:
+  token: 7942167651:AAHWnnjGJyF4Vx1_GyT2yX4xSlSt4VQIDiI
+  chat_id: 594479617
+  push_mode: ready
+exchange:
+  name: binance
+  use_keys: false
+  api_key: ''
+  api_secret: ''
+market:
+  symbols:
+  - BTC/USDT
+  - ETH/USDT
+  htf: 4h
+  mtf: 1h
+  ltf: 15m
+  ohlcv_limit: 300
+engine:
+  poll_seconds: 60
+  conf_delta_show: 10
+  allow_states_gate:
+  - TREND_UP
+  - TREND_DOWN
+  - PULLBACK_UP
+  - PULLBACK_DOWN
+execution:
+  paper_auto_open: false
+  live_armed: true
+  live_confirm_only: true
+  live_would_cooldown_sec: 300
+  live_plan_ttl_sec: 900
+  live_auto_enabled: true
+  live_dry_run: true
+  order_type: market
+  reduce_only_close: true
+  min_seconds_between_opens: 1
+  price_source: mark
+  partial_fill_open_seconds: 5
+  partial_fill_close_seconds: 5
+  partial_fill_min_filled_pct: 0.2
+  exchange_backoff_base_sec: 1
+  exchange_backoff_cap_sec: 60
+  exchange_error_streak_pause: 5
+  exchange_error_pause_seconds: 3600
+  confirm_timeout_sec: 60
+  allow_confirm_only_when_ready: true
+trade_mode_active: NORMAL
+trade_modes:
+  NORMAL:
+    risk_per_trade_pct: 0.75
+    max_dd_from_peak_pct: 15
+    max_consecutive_sl: 4
+    max_trades_total: 999999
+  AGGRO:
+    risk_per_trade_pct: 4.0
+    max_dd_from_peak_pct: 8
+    max_consecutive_sl: 2
+    max_trades_total: 20
+    auto_off_to: NORMAL
+    auto_off_pause: true
+debug:
+  decision_log_path: logs/decision_log.csv
+  outcome_log_path: logs/outcome_log.csv
+  scenario_log_path: logs/scenario_log.csv
+  paper_log_path: logs/paper_trades.csv
+trade_state_path: logs/trade_state.json
+account:
+  balance: 1000
+risk:
+  state_path: logs/risk_state.json
+  max_risk_per_trade_pct: 0.5
+  risk_pct: 0.5
+  paused: false
+  max_daily_dd_pct: 50
+  max_consecutive_sl: 99
+  cooldown_minutes: 0
+policy:
+  enabled: true
+  path: logs/policy/latest/policy.yaml
+  max_consecutive_sl: 2
+  daily_dd_limit_pct: 2.5
+  cooldown_minutes_after_loss: 30
+  sl_pct_default: 0.004
+single_instance:
+  enabled: true
+  lock_path: ./run/mse.lock
+  stale_kill: false
+  stale_timeout_sec: 60
+proof_mode:
+  enabled: true
+  dry_run_required: true
+  duration_hours: 8
+  report_chat_id: null
+  heartbeat_minutes: 5
+  summary_minutes: 60
+  crash_alerts: true
+  max_errors_per_hour: 3
+  auto_resume_on_start: true
+  stop_after_completion: false
+  after_completion_action: NONE
+  heartbeat_to_tg: true
+  heartbeat_to_csv: true
+  heartbeat_tg_every_n: 3
+runner:
+  enabled: true
+events:
+  unified_enabled: true
+time_rules:
+  max_ready_minutes: 10
+  max_trade_minutes: 240
+  cooldown_minutes: 30
+correlated_groups:
+- - BTC/USDT
+  - ETH/USDT
+outcome_tracker:
+  enabled: true
+  poll_seconds: 60
+  lookahead_bars_ltf: 600
+  check_every_bars: 3
+  expire_after_hours: 48
+  max_fetch_bars: 3000
+  write_active_snapshots: false
+  snapshot_every_bars: 24
+derivatives:
+  provider: binance_usdm
+  symbol_map: auto
+  oi_tf: 5m
+  oi_limit: 200
+  funding_limit: 200
+  z_window: 120
+  enabled: false
+  cache_ttl_sec: 60
+replay:
+  enabled: true
+  force_logs: true
+  force_paper: false
+  auto_open: false
+  permissive: false
+  ignore_policy: false
+  override_mode: PAPER
+  log_every_n_bars: 50
+  htf: 4h
+  mtf: 1h
+  ltf: 15m
+  warmup_bars: 300
+  max_bars: 0
+  out_dir: logs/replay
+  initial_equity_usd: 1000
+  fee_bps: 2.0
+  slippage_bps: 1.0
+  expire_after_hours: 72
+watch:
+  enabled: true
+  global: false
+  default_symbols: []
+  min_interval_sec: 90
+  per_type_interval_sec: 90
+  conf_buckets:
+  - 0
+  - 35
+  - 55
+  - 70
+  - 100
+  notify_on:
+    control: true
+    primary: true
+    market_state: true
+    ltf_ready: true
+    conf_bucket: true

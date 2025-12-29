@@ -1173,6 +1173,27 @@ def cmd_doctor(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         for name in failed:
             print(f"   - {name}")
     print(f"{'='*60}\n")
+    # Soft WARN: Autonomy stats inputs presence
+    try:
+        import configparser, os
+        cp = configparser.ConfigParser()
+        ini_path = os.path.join(cfg.project_dir, 'launcher', 'launcher.ini')
+        cp.read(ini_path)
+        autonomy_enabled = cp.has_section('autonomy') and str(cp.get('autonomy', 'enabled', fallback='true')).lower() in ['1','true','yes']
+        if autonomy_enabled and cp.has_section('stats'):
+            ledger_path = cp.get('stats', 'ledger_path', fallback='').strip()
+            events_path = cp.get('stats', 'events_path', fallback='').strip()
+            equity_path = cp.get('stats', 'equity_path', fallback='').strip()
+            missing = []
+            for p in [ledger_path, events_path, equity_path]:
+                if p and not os.path.exists(os.path.join(cfg.project_dir, p)):
+                    missing.append(p)
+            if missing:
+                print("WARN: Stats inputs missing → Phase1 will run NO_DATA")
+                for p in missing:
+                    print(f"  - {p}")
+    except Exception:
+        pass
     
     return 0 if not failed else 2
 

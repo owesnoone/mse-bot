@@ -240,6 +240,7 @@ def _summarize(trades: List[Dict[str, Any]], equity_curve: Optional[List[float]]
     return {
         'status': 'OK',
         'n_closed': n_closed,
+        'window_n': n_closed,
         'expectancy_r': round(expectancy, 6),
         'avg_win_r': round(avg_win, 6),
         'avg_loss_r': round(avg_loss_mag, 6),
@@ -252,6 +253,50 @@ def _summarize(trades: List[Dict[str, Any]], equity_curve: Optional[List[float]]
         'total_fees': round(total_fees, 6),
         'total_slippage': round(total_slippage, 6),
     }
+
+
+def compute_stats(project_dir: str,
+                  ledger_path: Optional[str] = None,
+                  events_path: Optional[str] = None,
+                  equity_path: Optional[str] = None) -> Dict[str, Any]:
+    """Compute executed-only stats without writing reports.
+
+    Returns a dict suitable for runtime/stats_latest.json with:
+    - status: OK | NO_DATA | NO_EXECUTED_TRADES_YET
+    - metrics and meta paths
+    """
+    autodetected = _detect_paths(project_dir)
+    provided_ledger = ledger_path
+    ledger_path = ledger_path or autodetected.get('ledger')
+    events_path = events_path or autodetected.get('events')
+    equity_path = equity_path or autodetected.get('equity')
+
+    if not ledger_path:
+        return {
+            'status': 'NO_DATA',
+            'notes': f"Ledger not found (provide --ledger or [stats] ledger_path). Tried: {autodetected}",
+            'meta': {
+                'ledger_path': provided_ledger,
+                'events_path': events_path,
+                'equity_path': equity_path,
+                'autodetect_used': True
+            },
+            'n_closed': 0,
+            'window_n': 0,
+        }
+
+    trades = _read_ledger(ledger_path)
+    equity_curve = _read_equity_curve(equity_path) if equity_path else None
+    summary = _summarize(trades, equity_curve)
+
+    meta = {
+        'ledger_path': ledger_path,
+        'events_path': events_path,
+        'equity_path': equity_path,
+        'autodetect_used': provided_ledger is None,
+    }
+    summary['meta'] = meta
+    return summary
 
 
 def generate_reports(project_dir: str,

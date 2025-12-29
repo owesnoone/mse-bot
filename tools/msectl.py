@@ -1701,7 +1701,7 @@ def cmd_tail(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     return 0
 
 
-def cmd_stats(cfg: LauncherConfig, logger: LauncherLogger) -> int:
+def cmd_stats(cfg: LauncherConfig, logger: LauncherLogger, args=None) -> int:
     """STATS command: generate Executed-Stats v1 reports from executed ledger.
 
     Auto-detects data files and writes reports to reports/executed_stats_v1.*
@@ -1710,6 +1710,8 @@ def cmd_stats(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     - If N_closed=0: prints NO_EXECUTED_TRADES_YET, returns 0
     - Else: prints summary and locations, returns 0
     """
+    import os
+    import configparser
     try:
         from tools.executed_stats import generate_reports
     except Exception as e:
@@ -1717,7 +1719,55 @@ def cmd_stats(cfg: LauncherConfig, logger: LauncherLogger) -> int:
         return 2
 
     project_dir = cfg.project_dir
-    result = generate_reports(project_dir)
+
+    # Resolve paths by priority: CLI > INI [stats] > autodetect
+    ledger_path = None
+    events_path = None
+    equity_path = None
+    outdir = None
+
+    # 1) CLI flags
+    if args is not None:
+        ledger_path = getattr(args, 'ledger', None) or None
+        events_path = getattr(args, 'events', None) or None
+        equity_path = getattr(args, 'equity', None) or None
+        outdir = getattr(args, 'outdir', None) or None
+
+    # Normalize empty strings to None
+    def _norm(p):
+        return p if (p and str(p).strip()) else None
+    ledger_path = _norm(ledger_path)
+    events_path = _norm(events_path)
+    equity_path = _norm(equity_path)
+    outdir = _norm(outdir)
+
+    # 2) INI [stats]
+    if not (ledger_path and events_path and equity_path and outdir):
+        try:
+            cp = configparser.ConfigParser()
+            cp.read(args.ini if args else os.path.join(project_dir, 'launcher', 'launcher.ini'))
+            if cp.has_section('stats'):
+                ini_ledger = _norm(cp.get('stats', 'ledger_path', fallback=None))
+                ini_events = _norm(cp.get('stats', 'events_path', fallback=None))
+                ini_equity = _norm(cp.get('stats', 'equity_path', fallback=None))
+                ini_outdir = _norm(cp.get('stats', 'output_dir', fallback=None))
+                ledger_path = ledger_path or ini_ledger
+                events_path = events_path or ini_events
+                equity_path = equity_path or ini_equity
+                outdir = outdir or ini_outdir
+        except Exception:
+            # Ignore INI parsing issues; fallback to autodetect
+            pass
+
+    # 3) Autodetect handled in executed_stats when paths are None
+
+    result = generate_reports(
+        project_dir,
+        ledger_path=ledger_path,
+        events_path=events_path,
+        equity_path=equity_path,
+        output_dir=outdir,
+    )
 
     status = result.get('status')
     msg = result.get('message', '')
@@ -1747,6 +1797,11 @@ def main():
     )
     parser.add_argument('command', nargs='?', default='help',
                        choices=['start', 'stop', 'status', 'doctor', 'tail', 'acceptance', 'stats', 'help'])
+    # Stats overrides
+    parser.add_argument('--ledger', default=None, help='Path to executed ledger CSV')
+    parser.add_argument('--events', default=None, help='Path to events_unified CSV')
+    parser.add_argument('--equity', default=None, help='Path to equity_curve CSV')
+    parser.add_argument('--outdir', default=None, help='Output directory for stats reports')
     parser.add_argument('--ini', default='launcher/launcher.ini',
                        help='Path to launcher.ini config')
     
@@ -1777,7 +1832,7 @@ def main():
     elif args.command == 'acceptance':
         return cmd_acceptance(cfg, logger)
     elif args.command == 'stats':
-        return cmd_stats(cfg, logger)
+        return cmd_stats(cfg, logger, args)
     
     return 1
 

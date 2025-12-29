@@ -254,25 +254,51 @@ def _summarize(trades: List[Dict[str, Any]], equity_curve: Optional[List[float]]
     }
 
 
-def generate_reports(project_dir: str) -> Dict[str, Any]:
-    paths = _detect_paths(project_dir)
-    ledger_path = paths.get('ledger')
-    events_path = paths.get('events')
-    equity_path = paths.get('equity')
+def generate_reports(project_dir: str,
+                     ledger_path: Optional[str] = None,
+                     events_path: Optional[str] = None,
+                     equity_path: Optional[str] = None,
+                     output_dir: Optional[str] = None) -> Dict[str, Any]:
+    autodetected = _detect_paths(project_dir)
+    provided_ledger = ledger_path
+    provided_events = events_path
+    provided_equity = equity_path
+    ledger_path = ledger_path or autodetected.get('ledger')
+    events_path = events_path or autodetected.get('events')
+    equity_path = equity_path or autodetected.get('equity')
 
-    reports_dir = os.path.join(project_dir, 'reports')
+    reports_dir = os.path.join(project_dir, output_dir or 'reports')
     Path(reports_dir).mkdir(parents=True, exist_ok=True)
     json_path = os.path.join(reports_dir, 'executed_stats_v1.json')
     txt_path = os.path.join(reports_dir, 'executed_stats_v1.txt')
 
+    # If a ledger was explicitly provided but missing, try fallback to autodetect
+    if provided_ledger and not os.path.exists(provided_ledger):
+        fallback_ledger = autodetected.get('ledger')
+        if fallback_ledger and os.path.exists(fallback_ledger):
+            ledger_path = fallback_ledger
+        else:
+            ledger_path = None
+
     if not ledger_path:
-        message = 'Ledger not found. Expected one of: runtime/ledger.csv, logs/ledger.csv, ledger.csv.'
+        message = 'Ledger not found. Provide via --ledger or [stats] ledger_path in launcher.ini. '
+        message += 'Autodetect tried: runtime/ledger.csv, logs/ledger.csv, ledger.csv, logs/executed_ledger.csv, runtime/executed_ledger.csv.'
+        if provided_ledger:
+            message = f"Provided ledger not found: {provided_ledger}. " + message
         payload = {
             'status': 'NO_DATA',
             'message': message,
             'json_path': None,
             'txt_path': None,
-            'used_paths': paths,
+            'used_paths': {
+                'provided': {
+                    'ledger': provided_ledger,
+                    'events': provided_events,
+                    'equity': provided_equity,
+                    'output_dir': output_dir,
+                },
+                'autodetected': autodetected,
+            },
         }
         return payload
 

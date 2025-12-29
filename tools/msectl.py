@@ -5,11 +5,12 @@ MSE Control Utility (msectl)
 One-click launcher for LIVE-lite trading + Telegram UI in WSL.
 
 Usage:
-  msectl start   [--ini launcher/launcher.ini]
-  msectl stop    [--ini launcher/launcher.ini]
-  msectl status  [--ini launcher/launcher.ini]
-  msectl doctor  [--ini launcher/launcher.ini]
-  msectl tail    [--ini launcher/launcher.ini]
+  msectl start      [--ini launcher/launcher.ini]
+  msectl stop       [--ini launcher/launcher.ini]
+  msectl status     [--ini launcher/launcher.ini]
+  msectl doctor     [--ini launcher/launcher.ini]
+  msectl tail       [--ini launcher/launcher.ini]
+  msectl acceptance [--ini launcher/launcher.ini]
 
 Features:
 - Auto preflight checks (structure, env, runtime flags, lock, guard, snapshot, TG import)
@@ -19,6 +20,7 @@ Features:
 - Stack metadata: runtime/stack_meta.json with run_id, pids, config_hash
 - Graceful shutdown with escalation (30s service, 10s TG)
 - Separate logging: runtime/logs/service.log and runtime/logs/tg.log
+- Acceptance tests: automated A/B/C/D validation for stack launcher
 """
 
 import sys
@@ -1155,6 +1157,470 @@ def cmd_doctor(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     return 0 if not failed else 2
 
 
+def cmd_acceptance(cfg: LauncherConfig, logger: LauncherLogger) -> int:
+    """ACCEPTANCE command: automated stack testing (A/B/C/D scenarios)."""
+    
+    # Create artifacts directory
+    timestamp = datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')
+    artifact_dir = os.path.join(cfg.project_dir, 'artifacts', f'stack_acceptance_{timestamp}')
+    os.makedirs(artifact_dir, exist_ok=True)
+    
+    print(f"\n{'='*70}")
+    print(f"MSE STACK ACCEPTANCE - Automated Tests")
+    print(f"{'='*70}")
+    print(f"Artifact Dir: {artifact_dir}")
+    print(f"Session: {cfg.tmux_session}")
+    print(f"Profile: {cfg.profile}")
+    print(f"{'='*70}\n")
+    
+    results = {}
+    diagnostics = []
+    
+    # Helper: save artifact
+    def save_artifact(name: str, content: str):
+        path = os.path.join(artifact_dir, name)
+        with open(path, 'w') as f:
+            f.write(content)
+        return path
+    
+    # Helper: get current stack state
+    def get_stack_state():
+        session_exists = tmux_session_exists(cfg.tmux_session)
+        service_alive = tmux_window_is_alive(cfg.tmux_session, cfg.service_window)
+        tg_alive = tmux_window_is_alive(cfg.tmux_session, cfg.tg_window)
+        
+        stack_meta = read_stack_meta(cfg)
+        run_meta = read_run_meta(cfg)
+        
+        return {
+            'session_exists': session_exists,
+            'service_alive': service_alive,
+            'tg_alive': tg_alive,
+            'stack_meta': stack_meta,
+            'run_meta': run_meta
+        }
+    
+    # Helper: verify run_id format
+    def is_valid_run_id(run_id: str) -> bool:
+        if not run_id or run_id in ['N/A', 'UNKNOWN', '']:
+            return False
+        # Expected format: LIVE_YYYYMMDD_HHMMSS
+        import re
+        return bool(re.match(r'^LIVE_\d{8}_\d{6}$', run_id))
+    
+    # Helper: calculate uptime
+    def get_uptime_seconds(started_at_utc: str) -> int:
+        try:
+            start_dt = datetime.fromisoformat(started_at_utc.replace('Z', '+00:00'))
+            now_dt = datetime.now(timezone.utc)
+            return int((now_dt - start_dt).total_seconds())
+        except Exception:
+            return -1
+    
+    # =========================================================================
+    # TEST A: START → STATUS (RUNNING)
+    # =========================================================================
+    print(f"[TEST A] START → STATUS (RUNNING)")
+    print(f"{'-'*70}")
+    
+    # Clean start: stop first if running
+    initial_state = get_stack_state()
+    if initial_state['session_exists']:
+        print("  Cleaning up existing session...")
+        cmd_stop(cfg, logger)
+        time.sleep(2)
+    
+    # Start fresh
+    print("  Executing: msectl start")
+    start_result = cmd_start(cfg, logger)
+    time.sleep(2)  # Allow processes to initialize
+    
+    state_a = get_stack_state()
+    save_artifact('test_a_stack_meta.json', json.dumps(state_a['stack_meta'], indent=2) if state_a['stack_meta'] else 'null')
+    
+    # Capture tmux state
+    try:
+        tmux_state = subprocess.run(['tmux', 'list-windows', '-t', cfg.tmux_session], 
+                                   capture_output=True, text=True, timeout=5)
+        save_artifact('test_a_tmux_windows.txt', tmux_state.stdout)
+    except Exception as e:
+        save_artifact('test_a_tmux_windows.txt', f'ERROR: {e}')
+    
+    # Verify A
+    test_a_pass = True
+    test_a_issues = []
+    
+    if not state_a['session_exists']:
+        test_a_pass = False
+        test_a_issues.append("Session does not exist")
+    
+    if not state_a['service_alive']:
+        test_a_pass = False
+        test_a_issues.append("Service window is not alive")
+    
+    if not state_a['tg_alive']:
+        test_a_pass = False
+        test_a_issues.append("TG window is not alive")
+    
+    if not state_a['stack_meta']:
+        test_a_pass = False
+        test_a_issues.append("stack_meta.json does not exist or is invalid")
+    else:
+        run_id_a = state_a['stack_meta'].get('run_id')
+        if not is_valid_run_id(run_id_a):
+            test_a_pass = False
+            test_a_issues.append(f"Invalid run_id: {run_id_a} (expected LIVE_YYYYMMDD_HHMMSS)")
+        
+        started_at = state_a['stack_meta'].get('started_at_utc')
+        if not started_at:
+            test_a_pass = False
+            test_a_issues.append("started_at_utc missing in stack_meta")
+        else:
+            uptime = get_uptime_seconds(started_at)
+            if uptime < 0:
+                test_a_pass = False
+                test_a_issues.append(f"Cannot parse started_at_utc: {started_at}")
+            elif uptime > 10:
+                test_a_pass = False
+                test_a_issues.append(f"Uptime too large for fresh start: {uptime}s")
+    
+    results['A'] = {
+        'pass': test_a_pass,
+        'issues': test_a_issues,
+        'run_id': state_a['stack_meta'].get('run_id') if state_a['stack_meta'] else None
+    }
+    
+    print(f"  Result: {'✅ PASS' if test_a_pass else '❌ FAIL'}")
+    if test_a_issues:
+        for issue in test_a_issues:
+            print(f"    - {issue}")
+    print()
+    
+    if not test_a_pass:
+        diagnostics.append({
+            'test': 'A',
+            'diagnosis': 'START command did not establish RUNNING state',
+            'artifacts': ['test_a_stack_meta.json', 'test_a_tmux_windows.txt'],
+            'fixes': [
+                'Check write_stack_meta() is called after tmux session creation',
+                'Verify run_id is generated with generate_run_id()',
+                'Ensure started_at_utc uses proper ISO format',
+                'Check tmux session/window names match launcher.ini'
+            ]
+        })
+    
+    # =========================================================================
+    # TEST B: PARTIAL (kill TG) → STATUS
+    # =========================================================================
+    print(f"[TEST B] PARTIAL (kill TG window)")
+    print(f"{'-'*70}")
+    
+    if not test_a_pass:
+        print("  ⚠️  SKIPPED (Test A failed)\n")
+        results['B'] = {'pass': False, 'issues': ['Test A prerequisite failed'], 'run_id': None}
+    else:
+        run_id_before_b = results['A']['run_id']
+        
+        # Kill TG window
+        print(f"  Killing TG window: {cfg.tg_window}")
+        try:
+            subprocess.run(['tmux', 'kill-window', '-t', f"{cfg.tmux_session}:{cfg.tg_window}"],
+                          check=True, timeout=5)
+            time.sleep(1)
+        except Exception as e:
+            print(f"  ERROR killing TG window: {e}")
+        
+        state_b = get_stack_state()
+        save_artifact('test_b_stack_meta.json', json.dumps(state_b['stack_meta'], indent=2) if state_b['stack_meta'] else 'null')
+        
+        # Verify B
+        test_b_pass = True
+        test_b_issues = []
+        
+        if not state_b['service_alive']:
+            test_b_pass = False
+            test_b_issues.append("Service window died (should be alive)")
+        
+        if state_b['tg_alive']:
+            test_b_pass = False
+            test_b_issues.append("TG window is still alive (should be dead)")
+        
+        run_id_b = state_b['stack_meta'].get('run_id') if state_b['stack_meta'] else None
+        if run_id_b != run_id_before_b:
+            test_b_pass = False
+            test_b_issues.append(f"Run ID changed: {run_id_before_b} → {run_id_b}")
+        
+        results['B'] = {
+            'pass': test_b_pass,
+            'issues': test_b_issues,
+            'run_id': run_id_b
+        }
+        
+        print(f"  Result: {'✅ PASS' if test_b_pass else '❌ FAIL'}")
+        if test_b_issues:
+            for issue in test_b_issues:
+                print(f"    - {issue}")
+        print()
+        
+        if not test_b_pass:
+            diagnostics.append({
+                'test': 'B',
+                'diagnosis': 'PARTIAL state detection failed',
+                'artifacts': ['test_b_stack_meta.json'],
+                'fixes': [
+                    'Verify tmux_window_is_alive() correctly detects dead windows',
+                    'Ensure stack_meta.json is not rewritten when only checking status',
+                    'Check run_id persistence in stack_meta.json'
+                ]
+            })
+    
+    # =========================================================================
+    # TEST C: PARTIAL → START (recovery)
+    # =========================================================================
+    print(f"[TEST C] PARTIAL → START (recovery)")
+    print(f"{'-'*70}")
+    
+    if not results.get('B', {}).get('pass'):
+        print("  ⚠️  SKIPPED (Test B failed)\n")
+        results['C'] = {'pass': False, 'issues': ['Test B prerequisite failed'], 'run_id': None}
+    else:
+        run_id_before_c = results['B']['run_id']
+        started_at_before_c = state_b['stack_meta'].get('started_at_utc') if state_b['stack_meta'] else None
+        
+        # Recovery start
+        print("  Executing: msectl start (recovery)")
+        cmd_start(cfg, logger)
+        time.sleep(2)
+        
+        state_c = get_stack_state()
+        save_artifact('test_c_stack_meta.json', json.dumps(state_c['stack_meta'], indent=2) if state_c['stack_meta'] else 'null')
+        
+        # Verify C
+        test_c_pass = True
+        test_c_issues = []
+        
+        if not state_c['service_alive']:
+            test_c_pass = False
+            test_c_issues.append("Service window died during recovery")
+        
+        if not state_c['tg_alive']:
+            test_c_pass = False
+            test_c_issues.append("TG window not restored")
+        
+        run_id_c = state_c['stack_meta'].get('run_id') if state_c['stack_meta'] else None
+        if run_id_c != run_id_before_c:
+            test_c_pass = False
+            test_c_issues.append(f"Run ID changed during recovery: {run_id_before_c} → {run_id_c}")
+        
+        started_at_c = state_c['stack_meta'].get('started_at_utc') if state_c['stack_meta'] else None
+        if started_at_c != started_at_before_c:
+            test_c_pass = False
+            test_c_issues.append(f"started_at_utc changed (service may have restarted)")
+        
+        results['C'] = {
+            'pass': test_c_pass,
+            'issues': test_c_issues,
+            'run_id': run_id_c
+        }
+        
+        print(f"  Result: {'✅ PASS' if test_c_pass else '❌ FAIL'}")
+        if test_c_issues:
+            for issue in test_c_issues:
+                print(f"    - {issue}")
+        print()
+        
+        if not test_c_pass:
+            diagnostics.append({
+                'test': 'C',
+                'diagnosis': 'Partial recovery logic incorrect',
+                'artifacts': ['test_c_stack_meta.json'],
+                'fixes': [
+                    'Check cmd_start() partial recovery path reuses existing run_id',
+                    'Ensure started_at_utc is preserved from existing stack_meta',
+                    'Verify only TG window is recreated, not service window',
+                    'Review tmux send-keys commands for TG-only restart'
+                ]
+            })
+    
+    # =========================================================================
+    # TEST D: STOP → START (new run_id)
+    # =========================================================================
+    print(f"[TEST D] STOP → START (new run_id)")
+    print(f"{'-'*70}")
+    
+    run_id_before_d = results.get('C', {}).get('run_id') or results.get('B', {}).get('run_id') or results.get('A', {}).get('run_id')
+    
+    # Stop cleanly
+    print("  Executing: msectl stop")
+    cmd_stop(cfg, logger)
+    time.sleep(2)
+    
+    state_d_stopped = get_stack_state()
+    
+    if state_d_stopped['session_exists']:
+        print("  ⚠️  WARNING: Session still exists after stop")
+    
+    # Start fresh
+    print("  Executing: msectl start (new session)")
+    cmd_start(cfg, logger)
+    time.sleep(2)
+    
+    state_d = get_stack_state()
+    save_artifact('test_d_stack_meta.json', json.dumps(state_d['stack_meta'], indent=2) if state_d['stack_meta'] else 'null')
+    
+    # Verify D
+    test_d_pass = True
+    test_d_issues = []
+    
+    if not state_d['session_exists']:
+        test_d_pass = False
+        test_d_issues.append("Session does not exist after start")
+    
+    if not state_d['service_alive']:
+        test_d_pass = False
+        test_d_issues.append("Service window not alive")
+    
+    if not state_d['tg_alive']:
+        test_d_pass = False
+        test_d_issues.append("TG window not alive")
+    
+    run_id_d = state_d['stack_meta'].get('run_id') if state_d['stack_meta'] else None
+    if not is_valid_run_id(run_id_d):
+        test_d_pass = False
+        test_d_issues.append(f"Invalid run_id: {run_id_d}")
+    elif run_id_d == run_id_before_d:
+        test_d_pass = False
+        test_d_issues.append(f"Run ID not regenerated (still {run_id_d})")
+    
+    results['D'] = {
+        'pass': test_d_pass,
+        'issues': test_d_issues,
+        'run_id': run_id_d
+    }
+    
+    print(f"  Result: {'✅ PASS' if test_d_pass else '❌ FAIL'}")
+    if test_d_issues:
+        for issue in test_d_issues:
+            print(f"    - {issue}")
+    print()
+    
+    if not test_d_pass:
+        diagnostics.append({
+            'test': 'D',
+            'diagnosis': 'New session did not generate new run_id',
+            'artifacts': ['test_d_stack_meta.json'],
+            'fixes': [
+                'Check cmd_start() new session path calls generate_run_id()',
+                'Ensure existing_meta check correctly identifies new vs recovery',
+                'Verify tmux session detection in cmd_start()'
+            ]
+        })
+    
+    # =========================================================================
+    # TEST D2: TG alerts contain run_id
+    # =========================================================================
+    print(f"[TEST D2] TG alert run_id resolution")
+    print(f"{'-'*70}")
+    
+    # Test tg_notify.py runtime resolution
+    test_d2_pass = True
+    test_d2_issues = []
+    
+    # Check if tg_notify.py can resolve run_id
+    tg_notify_path = os.path.join(cfg.project_dir, 'tg', 'tg_notify.py')
+    if not os.path.exists(tg_notify_path):
+        test_d2_pass = False
+        test_d2_issues.append("tg/tg_notify.py not found")
+    else:
+        # Verify stack_meta has run_id
+        if state_d['stack_meta'] and state_d['stack_meta'].get('run_id'):
+            # Run ID is available in stack_meta - tg_notify should find it
+            print(f"  ✓ stack_meta.json contains run_id: {state_d['stack_meta'].get('run_id')}")
+        else:
+            test_d2_pass = False
+            test_d2_issues.append("stack_meta.json missing run_id (tg_notify will return UNKNOWN)")
+    
+    results['D2'] = {
+        'pass': test_d2_pass,
+        'issues': test_d2_issues,
+        'run_id': state_d['stack_meta'].get('run_id') if state_d['stack_meta'] else None
+    }
+    
+    print(f"  Result: {'✅ PASS' if test_d2_pass else '❌ FAIL'}")
+    if test_d2_issues:
+        for issue in test_d2_issues:
+            print(f"    - {issue}")
+    print()
+    
+    if not test_d2_pass:
+        diagnostics.append({
+            'test': 'D2',
+            'diagnosis': 'TG alert run_id resolution will fail',
+            'artifacts': ['test_d_stack_meta.json'],
+            'fixes': [
+                'Ensure stack_meta.json is written with run_id in cmd_start()',
+                'Verify tg_notify.py _get_run_id_from_runtime() reads stack_meta first',
+                'Check fallback chain: stack_meta → run_meta → UNKNOWN'
+            ]
+        })
+    
+    # =========================================================================
+    # SUMMARY
+    # =========================================================================
+    print(f"\n{'='*70}")
+    print(f"ACCEPTANCE TEST SUMMARY")
+    print(f"{'='*70}")
+    
+    all_pass = all(r.get('pass', False) for r in results.values())
+    
+    for test_id in ['A', 'B', 'C', 'D', 'D2']:
+        result = results.get(test_id, {})
+        status = '✅ PASS' if result.get('pass') else '❌ FAIL'
+        print(f"  [{test_id}] {status}")
+        if result.get('issues'):
+            for issue in result['issues']:
+                print(f"      - {issue}")
+    
+    print(f"\n{'='*70}")
+    if all_pass:
+        print(f"✅ ALL TESTS PASSED")
+    else:
+        print(f"❌ SOME TESTS FAILED")
+    
+    print(f"\nArtifacts saved to: {artifact_dir}")
+    print(f"{'='*70}\n")
+    
+    # Save summary
+    summary = {
+        'timestamp': timestamp,
+        'profile': cfg.profile,
+        'session': cfg.tmux_session,
+        'results': results,
+        'all_pass': all_pass
+    }
+    save_artifact('summary.json', json.dumps(summary, indent=2))
+    
+    # Print diagnostics if failures
+    if diagnostics:
+        print(f"\n{'='*70}")
+        print(f"DIAGNOSTICS & FIX SUGGESTIONS")
+        print(f"{'='*70}\n")
+        
+        for diag in diagnostics:
+            print(f"[Test {diag['test']}] {diag['diagnosis']}")
+            print(f"  Artifacts: {', '.join(diag['artifacts'])}")
+            print(f"  Suggested Fixes:")
+            for fix in diag['fixes']:
+                print(f"    - {fix}")
+            print()
+    
+    # Cleanup: ensure stopped
+    print("Cleaning up: stopping stack...")
+    cmd_stop(cfg, logger)
+    
+    return 0 if all_pass else 2
+
+
 def cmd_tail(cfg: LauncherConfig, logger: LauncherLogger) -> int:
     """TAIL command: show last lines from both service and TG logs."""
     pdir = cfg.project_dir
@@ -1220,7 +1686,7 @@ def main():
         description='MSE Control (msectl) - One-click launcher for LIVE-lite in WSL'
     )
     parser.add_argument('command', nargs='?', default='help',
-                       choices=['start', 'stop', 'status', 'doctor', 'tail', 'help'])
+                       choices=['start', 'stop', 'status', 'doctor', 'tail', 'acceptance', 'help'])
     parser.add_argument('--ini', default='launcher/launcher.ini',
                        help='Path to launcher.ini config')
     
@@ -1248,6 +1714,8 @@ def main():
         return cmd_doctor(cfg, logger)
     elif args.command == 'tail':
         return cmd_tail(cfg, logger)
+    elif args.command == 'acceptance':
+        return cmd_acceptance(cfg, logger)
     
     return 1
 

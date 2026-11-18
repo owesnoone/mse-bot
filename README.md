@@ -99,3 +99,7 @@ VS Code: run tasks `Smoke:*` then `Tests:*`.
 Acceptance: all tasks pass + executed-only check confirms equity_curve unchanged during smoke.
 
 # mse-bot
+
+## Обязательный порядок файлов
+
+Для любого нового файла и любой реорганизации действует [FILE_LAYOUT_POLICY.md](docs/organization/FILE_LAYOUT_POLICY.md) и корневой [AGENTS.md](AGENTS.md): обычные материалы размещаются в тематических каталогах, технические файлы фиксированного пути остаются на месте, переносы выполняются только после проверки ссылок, сборки и команд. **Оставшийся беспорядок — открытый технический долг**, не подтверждённое завершение уборки.

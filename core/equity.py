@@ -139,7 +139,7 @@ class EquityManager:
         fallback_used = False
         reconcile_status = "NO_DATA"
 
-        if snapshot and snapshot_equity is not None and snapshot_staleness is not None and snapshot_staleness <= self.max_staleness_sec:
+        if snapshot and snapshot_staleness is not None and 0 <= snapshot_staleness <= self.max_staleness_sec:
             equity_now = snapshot_equity
             source = "SNAPSHOT"
             reconcile_status = "OK"
@@ -153,7 +153,7 @@ class EquityManager:
             reconcile_status = "FALLBACK"
 
         floor_candidates = [config_balance]
-        if snapshot_equity:
+        if snapshot_equity and snapshot_staleness is not None and snapshot_staleness >= 0:
             floor_candidates.append(snapshot_equity)
         if curve_equity:
             floor_candidates.append(curve_equity)

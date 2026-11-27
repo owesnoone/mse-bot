@@ -76,6 +76,20 @@ class TestEquityManagerSources(unittest.TestCase):
         self.assertEqual(eq.source, 'EQUITY_CURVE')
         self.assertFalse(eq.fallback_used)
 
+    def test_future_snapshot_does_not_set_source_or_equity_floor(self):
+        self.write_snapshot(datetime.now(timezone.utc) + timedelta(hours=1))
+        self.write_curve(equity_now=330.0, peak=340.0)
+        mgr = EquityManager(
+            snapshot_path=self.snapshot_path,
+            equity_curve_path=self.curve_path,
+        )
+
+        eq = mgr.get_equity_now(config_balance=350.0)
+
+        self.assertEqual(eq.source, 'EQUITY_CURVE')
+        self.assertEqual(eq.equity, 330.0)
+        self.assertEqual(eq.equity_floor, 330.0)
+
     def test_require_snapshot_blocks_when_missing(self):
         # No snapshot, require_snapshot=True => blocked
         if self.snapshot_path.exists():

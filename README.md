@@ -59,9 +59,9 @@ Open `logs/events_unified.csv` and look for `LIVE_LITE_GUARD_OK`, `LIVE_LITE_GUA
 | Stale snapshot | The equity manager can read a valid curve as a fallback. |
 | Missing required snapshot | Equity reports fallback rather than a fresh account source. |
 | Synthetic event check | The fixture contains an equity update and no OPEN events. This is a logging check. |
-| Future timestamp | The proposed fix has a regression test that verifies a future-dated snapshot cannot set the equity source or floor. [Fix and CI](https://github.com/owesnoone/mse-bot/pull/3) |
+| Future timestamp | A regression test verifies that a future-dated snapshot cannot set the equity source or floor. [Merged fix](https://github.com/owesnoone/mse-bot/pull/3) |
 
-[Offline CI evidence](https://github.com/owesnoone/mse-bot/actions/runs/46078447209) covers the proposed equity change. Full dependency reproducibility, live exchange behavior, and financial performance remain unverified.
+[Offline CI evidence](https://github.com/owesnoone/mse-bot/actions/runs/46078447209) covers the equity source and timestamp tests. Full dependency reproducibility, live exchange behavior, and financial performance remain unverified.
 
 ## Project map
 

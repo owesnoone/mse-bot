@@ -1,0 +1,32 @@
+name: Offline equity checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  equity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run isolated equity tests
+        run: |
+          python - <<'PY'
+          import sys
+          import unittest
+
+          blocked = []
+
+          def block_network(event, args):
+              if event in {'socket.connect', 'socket.getaddrinfo'}:
+                  blocked.append(event)
+                  raise RuntimeError('Offline test attempted network access')
+
+          sys.addaudithook(block_network)
+          suite = unittest.defaultTestLoader.loadTestsFromName('tests.test_equity_manager')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful() or bool(blocked))
+          PY

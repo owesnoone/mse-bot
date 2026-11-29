@@ -212,5 +212,4 @@ def main():
     print("Shadow merge complete. Outputs in: {}".format(out_dir))
 
 if __name__ == "__main__":
-    main()</content>
-<parameter name="filePath">c:\mse_tg_bot\tools\shadow_merge.py
+    main()

@@ -1,9 +1,12 @@
-name: Offline equity checks
+name: CI — Offline tests & source integrity
+
 on: [push, pull_request]
+
 permissions:
   contents: read
+
 jobs:
-  equity:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,7 +15,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run isolated equity tests and startup demo
+      - name: Verify Python syntax across repository
+        run: |
+          python - <<'PY'
+          import ast
+          import sys
+          import tokenize
+          from pathlib import Path
+
+          errors = []
+          count = 0
+          for path in sorted(Path('.').rglob('*.py')):
+              if '.git' in path.parts or '__pycache__' in path.parts:
+                  continue
+              count += 1
+              try:
+                  with tokenize.open(path) as handle:
+                      ast.parse(handle.read(), filename=str(path))
+              except Exception as exc:
+                  errors.append(f'{path}: {exc}')
+          print(f'Syntax checked {count} Python files.')
+          if errors:
+              print('\n'.join(errors), file=sys.stderr)
+              sys.exit(1)
+          PY
+      - name: Run isolated offline unit test suite and startup verification
         run: |
           python - <<'PY'
           import sys
@@ -26,11 +53,21 @@ jobs:
                   raise RuntimeError('Offline test attempted network access')
 
           sys.addaudithook(block_network)
-          suite = unittest.defaultTestLoader.loadTestsFromName('tests.test_equity_manager')
+          modules = [
+              'tests.test_equity_manager',
+              'tests.test_edge_decay_full',
+              'tests.test_guard_exchange_client_selftest',
+              'tests.test_ledger',
+              'tests.test_no_open_blocked',
+              'tests.test_risk_compression',
+              'tests.test_shadow_discovery',
+              'tests.test_shadow_merge',
+              'tests.test_typing_utils',
+          ]
+          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if result.wasSuccessful() and not blocked:
-              from tools.portfolio_demo import main as run_demo
-
-              run_demo()
+              from tools.verify_startup import main as run_verify
+              run_verify()
           sys.exit(not result.wasSuccessful() or bool(blocked))
           PY

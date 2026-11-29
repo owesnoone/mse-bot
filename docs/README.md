@@ -1,12 +1,10 @@
-# MSE Bot documentation
+# MSE Bot Documentation
 
-| Topic | Entry point |
+| Section | Entry point |
 | --- | --- |
-| Getting started and data flow | [Project README](../README.md) |
-| Acceptance testing | [Acceptance log](acceptance/README.md) · [Quick reference](acceptance/quick-reference.md) |
-| Service operations | [Operations guide](operations/service-operations.md) · [Statistics](operations/service-statistics.md) |
-| Research | [Shadow discovery](research/shadow-discovery.md) · [Evaluation](research/shadow-evaluation.md) |
-| Layout conventions | [File layout policy](organization/FILE_LAYOUT_POLICY.md) · [Root and runtime cleanup](organization/root-and-runtime-cleanup.md) · [Path migration](organization/product-layout-migration.md) |
-| Historical delivery and maintenance notes | [Archive index](history/README.md) |
-
-The root keeps the project entry points and active configuration paths used by existing scripts. Archived documents are grouped by subject and use lower-case, hyphenated names. The archive records earlier operating procedures. Use the offline instructions in the project README for the current demo.
+| Overview & quick start | [Project README](../README.md) |
+| Operations & deployment | [Live-lite bootstrap](operations/live-lite-bootstrap.md) · [24/7 service operations](operations/service-operations.md) · [Autonomy spec](operations/autonomy-spec.md) · [Statistics](operations/service-statistics.md) |
+| Acceptance & integrity | [Acceptance overview](acceptance/README.md) · [Integrity suite](acceptance/integrity-suite.md) · [Stack acceptance](acceptance/stack-acceptance.md) · [Quick reference](acceptance/quick-reference.md) |
+| Research & shadow testing | [Shadow discovery](research/shadow-discovery.md) · [Shadow evaluation](research/shadow-evaluation.md) · [Shadow merge](research/shadow-merge.md) |
+| Repository organization | [File layout policy](organization/FILE_LAYOUT_POLICY.md) · [Layout migration](organization/product-layout-migration.md) |
+| Engineering history | [History index](history/README.md) |

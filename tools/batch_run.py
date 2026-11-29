@@ -27,7 +27,7 @@ def run_replay(symbol: str, epoch_key: str, psy: int, config: str) -> bool:
     run_id = f"{symbol}__{from_date}-{to_date}__psy{psy}"
     out_dir = f"logs/replay/{run_id}"
 
-    config_file = "config_psy.yaml" if psy == 1 else config
+    config_file = "config/replay/config_psy.yaml" if psy == 1 else config
 
     cmd = [
         sys.executable, "-m", "tools.replay",

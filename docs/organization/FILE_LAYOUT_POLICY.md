@@ -1,31 +1,20 @@
-# MSE Bot — обязательный стандарт размещения файлов
+# Repository Layout Policy
 
-Статус: **ОБЯЗАТЕЛЬНО** для новых изменений; существующие нарушения исправлять по проверенному плану. Утверждено Boss, 18.11.2026. Полный стандарт проекта: AI HQ / DRIVE_ORGANIZATION_RULES.md.
+Every tracked file in MSE Bot belongs to a single canonical directory based on its function.
 
-## Цель и приёмка
-Никаких случайных документов, отчётов, экспортов, логов, временных скриптов или заметок между тематическими папками. У каждого обычного файла есть **одна каноническая функциональная папка**. Новые изменения не должны увеличивать хаос в корне.
-
-| Категория | Каноническое место |
+| Category | Canonical Location |
 | --- | --- |
-| Рабочий код / модули | существующие пакеты и модули (сохранить импортируемые пути) |
-| Тесты, фикстуры | `tests/` и соответствующие подкаталоги |
-| Ручные операции, утилиты | `tools/` либо тематическая папка `scripts/` после проверки всех вызовов |
-| Документация, отчёты, решения | `docs/` → назначенные темы: `acceptance/`, `organization/`, будущие `operations/`, `research/` |
-| Конфигурация | существующие активные конфиги; новые шаблоны — `config/` после явной интеграции |
-| Снимки, smoke-выводы, логи, runtime | игнорируемый `runtime/` / `outputs/` или аналог; **не коммитить** |
-| Секреты, токены, ключи | вне Git и публичных индексов, в хранилище секретов |
+| Core Python packages & runtime entrypoints | `core/`, `data/`, `accounting/`, `runtime/`, `replay/`, `tg/`, `accounts/`, `exchanges/`, `utils/`, and fixed root entrypoints (`app.py`, `exchange_client.py`, `account_manager.py`, `ledger_manager.py`, `policy_matrix.py`, `tg_notify.py`, `check_zero_state.py`) |
+| Configuration & replay definitions | `config/` (`accounts.yaml`, `replay/`, `windows/`), `configs/config.lock.json`, `config.example.yaml` |
+| CLI tools & verification utilities | `tools/` |
+| Launcher, service & check scripts | `scripts/launchers/`, `scripts/service/`, `scripts/checks/` |
+| Unit tests & fixtures | `tests/` |
+| Documentation | `docs/` (`operations/`, `acceptance/`, `research/`, `organization/`, `history/`) |
+| Runtime logs, outputs & secrets | Local gitignored paths only; never committed |
 
-**Исключения в корне:** `README.md`, `AGENTS.md`, `.gitignore`, `.gitattributes`, CI/редактор, manifest/lockfile, активные конфиги, проверенные исполняемые точки входа и файлы, чьё расположение жёстко зафиксировано в командах или коде. Исключение допускается **по технической необходимости**, не по привычке. Любое новое исключение фиксировать в PR.
+## Contribution Guidelines
 
-## Правило для любой работы
-1. Перед созданием файла определить функцию, проект и правильный каталог; при неясности — назначенная `inbox/` в проектной документации с последующей разборкой, не корень.
-2. Не создавать копию вместо перемещения канонического файла. Для документов сохранять исходные ссылки/историю.
-3. Перед миграцией проанализировать абсолютные/относительные пути, импорты, workflow, PowerShell/Windows-скрипты, конфиги, Obsidian/Drive-ссылки и внешние интеграции.
-4. В отдельной ветке атомарно перенести **оригинал**, обновить все ссылки и импорты; проверить offline smoke и unit tests из `README.md`. Не выполнять реальные сделки ради валидации файлов.
-5. PR должен содержать: таблицу `старый путь → новый путь`, исключения, команды проверок/результаты, остаток беспорядка и безопасный откат. Вливать только после проверок.
-
-## Стартовая точка аудита
-18.11.2026 в корне: примерно **120 файлов + 19 папок**. Это **открытый долг по организации**, а не подтверждение чистоты. В рамках этого PR намеренно **не переносим** работающие .py, .yaml, .cmd, CSV и запускаемые скрипты: сначала нужно проверить их зависимости. Следующий этап — инвентаризация всех корневых файлов по категориям, переносы небольшими PR и offline-проверки после каждого шага.
-
-## Условия «готово»
-Для конкретной проверенной области: нет случайных файлов рядом с тематическими папками; технические исключения перечислены; нет сломанных команд, импортов и ссылок; тесты пройдены либо честно обозначены как не запускавшиеся; список оставшихся нарушений не скрыт.
+1. Place new modules, configs, scripts, and documents directly in their canonical directory rather than the repository root.
+2. Before moving or renaming any script or module, verify all imports, relative paths, and CI workflows.
+3. Keep credentials, exchange keys, and runtime outputs strictly out of Git.
+4. Run `python3 -m tools.verify_startup` and the offline unit test suite before merging changes.

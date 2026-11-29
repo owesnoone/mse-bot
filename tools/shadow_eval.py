@@ -288,5 +288,4 @@ def main():
     print("Outputs in: {}".format(eval_dir))
 
 if __name__ == "__main__":
-    main()</content>
-<parameter name="filePath">c:\mse_tg_bot\tools\shadow_eval.py
+    main()

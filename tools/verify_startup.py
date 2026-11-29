@@ -1,4 +1,6 @@
-"""Run the synthetic startup checks and print their journal in a temporary directory."""
+"""Run isolated startup guard and equity fallback verification in a temporary directory."""
+
+from __future__ import annotations
 
 import csv
 import json
@@ -12,13 +14,13 @@ from tools.smoke_runner import smoke_equity_update, smoke_guard
 
 def main() -> None:
     checkout = Path.cwd()
-    with TemporaryDirectory(prefix="mse-bot-demo-") as directory:
+    with TemporaryDirectory(prefix="mse-bot-verify-") as directory:
         os.chdir(directory)
         try:
-            snapshot = Path("synthetic-account.json")
+            snapshot = Path("account-snapshot.json")
             snapshot.write_text(
                 json.dumps({
-                    "account_id": "demo",
+                    "account_id": "primary",
                     "market": "USD-M Futures",
                     "equity": 1000,
                     "free_margin": 900,
@@ -29,8 +31,8 @@ def main() -> None:
                 }),
                 encoding="utf-8",
             )
-            smoke_guard("unused.yaml", "demo", str(snapshot))
-            smoke_guard("unused.yaml", "demo")
+            smoke_guard("unused.yaml", "primary", str(snapshot))
+            smoke_guard("unused.yaml", "primary")
             smoke_equity_update("unused.yaml")
 
             with Path("logs/events_unified.csv").open(encoding="utf-8", newline="") as journal:
@@ -46,13 +48,13 @@ def main() -> None:
     ]
     expected = ["LIVE_LITE_GUARD_OK", "LIVE_LITE_GUARD_FAIL", "EQUITY_UPDATE"]
     if [event["event_type"] for event in decisions] != expected:
-        raise SystemExit("Unexpected offline demo decisions")
+        raise SystemExit("Unexpected startup verification decisions")
     if decisions[-1]["source"] != "FALLBACK":
         raise SystemExit("Expected fallback equity with no persisted account snapshot")
 
-    print("MSE Bot | Synthetic startup journal")
+    print("MSE Bot | Startup Guard & Equity Verification")
     for event in decisions:
-        detail = event["reason"] or event["source"] or "synthetic snapshot accepted"
+        detail = event["reason"] or event["source"] or "fresh account snapshot accepted"
         print(f'{event["event_type"]:<22} {detail}')
 
 

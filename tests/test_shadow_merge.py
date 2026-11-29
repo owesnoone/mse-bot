@@ -49,5 +49,4 @@ class TestShadowMerge(unittest.TestCase):
         self.assertFalse(should_rollback)
 
 if __name__ == '__main__':
-    unittest.main()</content>
-<parameter name="filePath">c:\mse_tg_bot\tests\test_shadow_merge.py
+    unittest.main()

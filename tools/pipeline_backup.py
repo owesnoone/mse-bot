@@ -130,4 +130,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-<parameter name="filePath">c:\mse_tg_bot\tools\pipeline.py

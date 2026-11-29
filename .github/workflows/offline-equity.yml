@@ -83,8 +83,9 @@ jobs:
 
           if Path(LauncherConfig("launcher/launcher.ini").project_dir) != Path.cwd():
               sys.exit("Launcher did not resolve the checkout")
-          if config_integrity.sanitize_config_for_hash({"api_secret": "fixture"})["api_secret"] != "<REDACTED>":
-              sys.exit("Config lock did not redact the secret")
+          for value, expected in (("fixture", "<REDACTED>"), ("", "")):
+              if config_integrity.sanitize_config_for_hash({"api_secret": value})["api_secret"] != expected:
+                  sys.exit("Config lock redaction did not preserve the expected digest input")
 
           run_self_test()
           with tempfile.TemporaryDirectory() as directory:

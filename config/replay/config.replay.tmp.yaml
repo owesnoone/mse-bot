@@ -1,7 +1,7 @@
 mode: LIVE_AUTO
 telegram:
-  token: 7942167651:AAHWnnjGJyF4Vx1_GyT2yX4xSlSt4VQIDiI
-  chat_id: 594479617
+  token: ""
+  chat_id: 0
   push_mode: ready
 exchange:
   name: binance

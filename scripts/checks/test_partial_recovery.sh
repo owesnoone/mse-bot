@@ -1,7 +1,7 @@
 #!/bin/bash
 # Simple test for partial recovery
 
-cd /mnt/c/mse_tg_bot
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." || exit 2
 source .venv/bin/activate
 
 echo "=== Phase 1: Clean stop ==="

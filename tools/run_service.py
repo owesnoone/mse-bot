@@ -6,6 +6,7 @@ import subprocess
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import time
+import tempfile
 import hashlib
 import json
 import csv
@@ -182,10 +183,13 @@ def perform_account_snapshot(account_id: str, client: exchange_client.ExchangeCl
                 'equity': snapshot.equity,
                 'free_margin': snapshot.free_margin,
                 'positions': snapshot.positions,
+                'positions_count': snapshot.positions,
+                'open_orders_count': snapshot.open_orders_count,
+                'market': snapshot.market,
                 'can_trade': snapshot.can_trade,
                 'source': snapshot.source,
                 'profile': snapshot.profile,
-                'ts_utc': now.isoformat(),
+                'ts_utc': snapshot.ts_utc.isoformat(),
             }, ensure_ascii=False, indent=2), encoding='utf-8')
         except Exception:
             pass
@@ -362,7 +366,7 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
         })
         if not suppress_startup_alerts:
             notifier.send_alert({"type": "ACCOUNT", "reason": "NO_ACTIVE_ACCOUNTS"})
-        return
+        return False
 
     account_id = active_accounts[0]  # Assume single account
     acc_cfg = account_mgr.get_account_config(account_id)
@@ -381,7 +385,7 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
             })
             if not suppress_startup_alerts:
                 notifier.send_alert({"type": "ACCOUNT", "reason": "SNAPSHOT_FAILED"})
-            return
+            return False
 
         snapshot_raw = {
             'account_id': getattr(snapshot_obj, 'account_id', account_id),
@@ -391,6 +395,7 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
             'positions_count': getattr(snapshot_obj, 'positions', 0),
             'open_orders_count': getattr(snapshot_obj, 'open_orders_count', 0),
             'can_trade': getattr(snapshot_obj, 'can_trade', False),
+            'ts_utc': snapshot_obj.ts_utc.isoformat(),
             'source': getattr(snapshot_obj, 'source', 'ACCOUNT_PROBE'),
             'profile': getattr(snapshot_obj, 'profile', args.profile)
         }
@@ -405,15 +410,29 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
             })
             if not suppress_startup_alerts:
                 notifier.send_alert({"type": "ACCOUNT", "reason": "SNAPSHOT_PARSE_ERROR", "details": f"field={exc.field}"})
-            return
+            return False
 
         # Validate snapshot
         market = snapshot.get('market', 'UNKNOWN')
         equity = snapshot.get('equity', 0)
         free_margin = snapshot.get('free_margin', 0)
         positions_count = snapshot.get('positions_count', 0)
-        open_orders_count = snapshot.get('open_orders_count', 0)
+        open_orders_count = snapshot_raw['open_orders_count']
+        snapshot['open_orders_count'] = open_orders_count
         can_trade = snapshot.get('can_trade', False)
+
+        if args.snapshot_out:
+            destination = args.snapshot_out.resolve()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                dir=destination.parent, mode="w", encoding="utf-8", delete=False
+            ) as file:
+                temporary = Path(file.name)
+            try:
+                temporary.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+                temporary.replace(destination)
+            finally:
+                temporary.unlink(missing_ok=True)
 
         print(f"ACCOUNT_PROBE_OK account={account_id} market={market} equity={equity} free_margin={free_margin} positions={positions_count} orders={open_orders_count} can_trade={can_trade}")
 
@@ -438,6 +457,8 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
                 "orders": open_orders_count
             })
 
+        return True
+
     except Exception as e:
         print(f"ACCOUNT_PROBE_EXCEPTION {str(e)}")
         emit_event({
@@ -448,6 +469,7 @@ def do_account_probe(args, config, notifier, suppress_startup_alerts=False):
         })
         if not suppress_startup_alerts:
             notifier.send_alert({"type": "ACCOUNT", "reason": "EXCEPTION", "details": str(e)})
+        return False
 
 
 def main():
@@ -463,13 +485,20 @@ def main():
     parser.add_argument('--dry_run', action='store_true', help='Dry run mode')
     parser.add_argument('--armed', action='store_true', help='Armed for execution')
     parser.add_argument('--tg_test', action='store_true', help='Send TG test messages and exit')
-    parser.add_argument('--account_probe', action='store_true', help='Probe accounts, send snapshots/alerts and exit')
+    parser.add_argument('--account_probe', action='store_true', help='Read account inventory and exit')
+    parser.add_argument('--snapshot-out', type=Path, help='Save a private JSON snapshot from --account_probe')
     parser.add_argument('--profile', help='Profile name for secrets')
     parser.add_argument('--profiles_dir', default='configs/profiles', help='Profiles directory')
     parser.add_argument('--prefer_file_secrets', action='store_true', help='Prefer file secrets over env')
     parser.add_argument('--live_lite', action='store_true', help='LIVE-lite mode: 1 symbol, 1 policy, low risk')
     parser.add_argument('--update_lock', action='store_true', help='Explicitly allow updating config lock (non-LIVE modes only)')
     args = parser.parse_args()
+    if args.snapshot_out and not args.account_probe:
+        parser.error("--snapshot-out requires --account_probe")
+    if args.snapshot_out and args.snapshot_out.resolve() in (Path(args.config).resolve(), Path(args.lock_path).resolve()):
+        parser.error("--snapshot-out must differ from the configuration and lock paths")
+    if args.account_probe and (args.live_lite or args.armed):
+        parser.error("--account_probe cannot be combined with an armed launch")
     print(f"Args parsed: mode={args.mode}, armed={args.armed}, dry_run={args.dry_run}")
 
     # ACCOUNT PROBE = VERIFY ONLY
@@ -544,8 +573,8 @@ def main():
 
     # Account probe mode
     if args.account_probe:
-        do_account_probe(args, config, notifier, suppress_startup_alerts=False)
-        sys.exit(0)
+        passed = do_account_probe(args, config, notifier, suppress_startup_alerts=args.snapshot_out is not None)
+        sys.exit(0 if passed else 1)
 
     # Acquire lock
     print("Acquiring lock")
@@ -914,7 +943,7 @@ def main():
             account_id=primary_account_id,
             exchange_client=primary_client,
             config_hash=config_hash,
-            now_utc=datetime.now(timezone.utc),
+            now_utc=None,
             cfg_guard=guard_cfg
         )
         

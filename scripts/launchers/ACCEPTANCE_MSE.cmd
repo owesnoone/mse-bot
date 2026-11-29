@@ -30,24 +30,11 @@ echo          Ensure no real trading is active.
 echo.
 pause
 
-cd /d "%~dp0"
-
-echo.
-echo Activating Python venv...
-call .venv\Scripts\activate.bat
-if errorlevel 1 (
-    echo [ERROR] Failed to activate venv
-    pause
-    exit /b 1
-)
-
-echo.
-echo Running acceptance tests via WSL...
-echo.
-
-wsl bash -c "cd /mnt/c/mse_tg_bot && source .venv/bin/activate && python -m tools.msectl acceptance --ini launcher/launcher.ini"
+pushd "%~dp0..\.." || exit /b 2
+wsl -- bash scripts/launchers/run_acceptance.sh
 
 set RESULT=%errorlevel%
+popd
 
 echo.
 echo ========================================================================

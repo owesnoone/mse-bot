@@ -1,13 +1,13 @@
-name: CI — Offline tests & source integrity
-
+name: MSE Bot offline verification
 on: [push, pull_request]
-
 permissions:
   contents: read
-
 jobs:
-  verify:
-    runs-on: ubuntu-latest
+  offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,35 +15,49 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify Python syntax across repository
+      - name: Check tracked notification settings
+        shell: bash
+        run: |
+          if git grep -IqE '[0-9]{7,13}:[A-Za-z0-9_-]{30,}' -- .; then
+            echo "A credential-shaped notification setting is tracked."
+            exit 1
+          fi
+      - name: Verify source syntax
+        run: python -m compileall -q .
+      - name: Parse shell launchers
+        shell: bash
+        run: |
+          for script in scripts/checks/*.sh scripts/launchers/*.sh; do
+            bash -n "$script" || exit 1
+          done
+      - name: Parse PowerShell launchers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1' -Recurse) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+              if ($errors) { throw "$($script.FullName): $errors" }
+          }
+      - name: Install service dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify account checks and service entry points without network
+        shell: bash
         run: |
           python - <<'PY'
-          import ast
-          import sys
-          import tokenize
+          import contextlib
+          import csv
+          from datetime import datetime, timezone
+          import io
+          import os
+          import runpy
+          import json
           from pathlib import Path
-
-          errors = []
-          count = 0
-          for path in sorted(Path('.').rglob('*.py')):
-              if '.git' in path.parts or '__pycache__' in path.parts:
-                  continue
-              count += 1
-              try:
-                  with tokenize.open(path) as handle:
-                      ast.parse(handle.read(), filename=str(path))
-              except Exception as exc:
-                  errors.append(f'{path}: {exc}')
-          print(f'Syntax checked {count} Python files.')
-          if errors:
-              print('\n'.join(errors), file=sys.stderr)
-              sys.exit(1)
-          PY
-      - name: Run isolated offline unit test suite and startup verification
-        run: |
-          python - <<'PY'
           import sys
+          import tempfile
           import unittest
+          from unittest.mock import patch
 
           blocked = []
 
@@ -53,21 +67,104 @@ jobs:
                   raise RuntimeError('Offline test attempted network access')
 
           sys.addaudithook(block_network)
-          modules = [
+          suite = unittest.defaultTestLoader.loadTestsFromNames([
               'tests.test_equity_manager',
-              'tests.test_edge_decay_full',
+              'tests.test_live_lite_guard',
               'tests.test_guard_exchange_client_selftest',
+              'tests.test_exchange_client',
+              'tests.test_edge_decay_full',
               'tests.test_ledger',
               'tests.test_no_open_blocked',
               'tests.test_risk_compression',
               'tests.test_shadow_discovery',
               'tests.test_shadow_merge',
               'tests.test_typing_utils',
-          ]
-          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
+          ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if result.wasSuccessful() and not blocked:
-              from tools.verify_startup import main as run_verify
-              run_verify()
-          sys.exit(not result.wasSuccessful() or bool(blocked))
+          if not result.wasSuccessful():
+              sys.exit(1)
+
+          from tools.check_account import main as check_account
+          from tools.verify_startup import main as run_self_test
+          from core.account_snapshot import AccountSnapshot
+          from tools import config_integrity, run_service
+          from tools.msectl import LauncherConfig
+
+          if Path(LauncherConfig("launcher/launcher.ini").project_dir) != Path.cwd():
+              sys.exit("Launcher did not resolve the checkout")
+          for value, expected in (("fixture", "<REDACTED>"), ("", "")):
+              if config_integrity.sanitize_config_for_hash({"api_secret": value})["api_secret"] != expected:
+                  sys.exit("Config lock redaction did not preserve the expected digest input")
+
+          run_self_test()
+          with tempfile.TemporaryDirectory() as directory:
+              snapshot_path = Path(directory) / "snapshot.json"
+              snapshot = {
+                  "market": "USD-M Futures", "positions_count": 0,
+                  "open_orders_count": 0, "can_trade": True,
+                  "ts_utc": datetime.now(timezone.utc).isoformat(),
+              }
+              with patch.object(sys, "argv", ["check_account", str(snapshot_path)]):
+                  for orders, expected in ((0, 0), (2, 1), (None, 1)):
+                      snapshot["open_orders_count"] = orders
+                      snapshot_path.write_text(json.dumps(snapshot), encoding="utf-8")
+                      if check_account() != expected:
+                          sys.exit("Unexpected account checker exit status")
+
+          def run_probe(argv, expected):
+              with patch.object(sys, "argv", ["run_service", *argv]), contextlib.redirect_stdout(io.StringIO()):
+                  try:
+                      run_service.main()
+                  except SystemExit as error:
+                      if error.code != expected:
+                          raise AssertionError(f"Expected {expected}, got {error.code}") from error
+                  else:
+                      raise AssertionError("Probe did not exit")
+
+          run_probe(["--help"], 0)
+          with tempfile.TemporaryDirectory() as directory:
+              checkout = Path.cwd()
+              os.chdir(directory)
+              try:
+                  Path("config.yaml").write_text("mode: OBSERVE\n", encoding="utf-8")
+                  with patch("account_manager.AccountManager") as accounts, patch("exchange_client.ExchangeClient") as client:
+                      accounts.return_value.get_active_accounts.return_value = ["fixture"]
+                      client.return_value.fetch_account_snapshot.return_value = AccountSnapshot(
+                          account_id="fixture", market="USD-M Futures", equity=1000.0,
+                          free_margin=900.0, positions=0, can_trade=True,
+                          ts_utc=datetime.now(timezone.utc), source="ACCOUNT_PROBE",
+                          profile="fixture", open_orders_count=0,
+                      )
+                      ok, _ = config_integrity.check_integrity(
+                          "config.yaml", "runtime/config.lock.json", "fixture",
+                          "configs/profiles", False, True, "PROBE",
+                      )
+                      if not ok:
+                          sys.exit("Could not create the fixture lock")
+                      run_probe(["--config", "config.yaml", "--lock_path", "runtime/config.lock.json",
+                                 "--profile", "fixture", "--account_probe",
+                                 "--snapshot-out", "runtime/snapshot.json"], 0)
+                      with patch.object(sys, "argv", ["check_account", "runtime/snapshot.json"]):
+                          if check_account() != 0:
+                              sys.exit("Exported snapshot did not pass the local checker")
+              finally:
+                  os.chdir(checkout)
+          with tempfile.TemporaryDirectory() as directory:
+              arguments = [
+                  "tools.replay", "--config", "config/replay/config_replay_research.yaml",
+                  "--symbol", "BTC/USDT", "--from", "2023-10-01", "--to", "2023-10-03",
+                  "--offline", "--out", directory,
+              ]
+              with patch.object(sys, "argv", arguments):
+                  runpy.run_module("tools.replay", run_name="__main__")
+              output = Path(directory)
+              with (output / "decision_log.csv").open(encoding="utf-8", newline="") as handle:
+                  if not any(row["decision_id"] for row in csv.DictReader(handle)):
+                      sys.exit("Replay generated no decisions")
+              with (output / "events_unified.csv").open(encoding="utf-8", newline="") as handle:
+                  if not any(row["event_type"].startswith("REPLAY_AUDIT") for row in csv.DictReader(handle)):
+                      sys.exit("Replay did not record the audit decision")
+              if not (output / "replay_audit.json").is_file():
+                  sys.exit("Replay did not write the audit report")
+          sys.exit(bool(blocked))
           PY

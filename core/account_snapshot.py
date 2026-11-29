@@ -16,6 +16,7 @@ class AccountSnapshot:
     ts_utc: datetime
     source: str                 # ENV/FILE (из resolver)
     profile: str | None
+    open_orders_count: int | None = None
 
 
 @dataclass

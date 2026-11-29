@@ -11,16 +11,18 @@ Covers:
 - Safety flags: pause, kill
 """
 
+import json
+import tempfile
 import unittest
 import sys
 import os
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tools.live_lite_guard import run_live_lite_guard, sanitize_snapshot, GuardResult
+from tools.live_lite_guard import account_state_failures, run_live_lite_guard, sanitize_snapshot, GuardResult
 
 
 class TestSanitizeSnapshot(unittest.TestCase):
@@ -108,7 +110,7 @@ class TestLiveLiteGuardHappyPath(unittest.TestCase):
             account_id='test_acc',
             exchange_client=mock_client,
             config_hash='abc123hash',
-            now_utc=datetime.now(timezone.utc),
+            now_utc=datetime(2024, 1, 1, 0, 0, 10, tzinfo=timezone.utc),
             cfg_guard={}
         )
 
@@ -120,6 +122,46 @@ class TestLiveLiteGuardHappyPath(unittest.TestCase):
         self.assertEqual(result.checks['RISK_CAP'], 'OK')
         self.assertEqual(result.checks['ACCOUNT_STATE'], 'OK')
         self.assertEqual(result.checks['SAFETY_FLAGS'], 'OK')
+
+
+class TestAccountSnapshotReadiness(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.snapshot = {
+            "account_id": "test", "market": "USD-M Futures", "can_trade": True,
+            "positions_count": 0, "open_orders_count": 0, "ts_utc": self.now.isoformat(),
+        }
+
+    def test_missing_invalid_or_future_timestamp_blocks(self):
+        for value, expected in (
+            (None, "SNAPSHOT_TIMESTAMP_INVALID"),
+            ("2026-01-01T00:00:00", "SNAPSHOT_TIMESTAMP_INVALID"),
+            ((self.now + timedelta(seconds=1)).isoformat(), "SNAPSHOT_TIMESTAMP_FUTURE"),
+        ):
+            with self.subTest(value=value):
+                snapshot = {**self.snapshot, "ts_utc": value}
+                self.assertIn(expected, account_state_failures(snapshot, self.now, 120))
+
+    def test_stale_snapshot_and_unknown_orders_block(self):
+        timestamp = (self.now - timedelta(seconds=121)).isoformat()
+        snapshot = {**self.snapshot, "ts_utc": timestamp, "open_orders_count": None}
+        failures = account_state_failures(snapshot, self.now, 120)
+        self.assertIn("SNAPSHOT_STALE 121s > 120s", failures)
+        self.assertIn("SNAPSHOT_FIELD_INVALID open_orders_count", failures)
+
+    def test_live_guard_does_not_accept_environment_fixture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / "snapshot.json"
+            fixture.write_text(json.dumps(self.snapshot), encoding="utf-8")
+            client = Mock()
+            client.get_account_snapshot.return_value = None
+            with patch.dict(os.environ, {"MSE_MOCK_SNAPSHOT_PATH": str(fixture)}):
+                result = run_live_lite_guard(
+                    {"symbols": ["ETH/USDT"], "risk_pct": 0.01},
+                    "test", client, "config", self.now,
+                )
+            self.assertFalse(result.ok)
+            self.assertIn("ACCOUNT_SNAPSHOT_FAILED", result.reasons)
 
 
 class TestLiveLiteGuardConfigIntegrity(unittest.TestCase):

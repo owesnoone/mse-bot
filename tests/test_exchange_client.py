@@ -1,69 +1,79 @@
-#!/usr/bin/env python3
-"""
-Unit tests for exchange_client functionality.
-"""
+"""Exercise the exchange adapter with a stubbed transport."""
 
-import sys
 import unittest
-from unittest.mock import Mock, patch
-from pathlib import Path
-
-# Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+from unittest.mock import call, patch
 
 from exchange_client import ExchangeClient
 
-class TestExchangeClient(unittest.TestCase):
 
+class TestExchangeClient(unittest.TestCase):
     def setUp(self):
-        self.account_id = 'test'
-        self.account_config = {
-            'exchange': 'binance',
-            'markets': ['usdm_futures'],
-            'api_key': 'test_key',
-            'api_secret': 'test_secret',
-            'read_only': False
+        self.account = {
+            "exchange": "binance",
+            "markets": ["usdm_futures"],
+            "api_key": "fixture-key",
+            "api_secret": "fixture-secret",
+        }
+        self.account_response = {
+            "totalWalletBalance": "1000",
+            "availableBalance": "900",
+            "canTrade": True,
+            "positions": [],
         }
 
-    @patch('exchange_client.ccxt')
-    def test_sync_time_offset_uses_fetch_time(self, mock_ccxt):
-        """Test sync_time_offset uses fetch_time."""
-        mock_client = Mock()
-        mock_ccxt.binance.return_value = mock_client
-        mock_client.fetch_time.return_value = 1000
-        mock_client.milliseconds.return_value = 900
+    @patch("exchange_client.requests.get")
+    @patch("exchange_client.ccxt")
+    def test_sync_time_offset_uses_server_time(self, ccxt, request):
+        request.return_value.json.return_value = {"serverTime": 1000}
+        with patch("time.time", return_value=0.9):
+            client = ExchangeClient("test", self.account, skip_validation=True)
+        request.assert_called_once()
+        ccxt.binance.assert_called_once()
+        self.assertEqual(client.time_offset_ms, 100)
 
-        client = ExchangeClient(self.account_id, self.account_config)
-        client.sync_time_offset()
-
-        # Ensure fetch_time was invoked (may be called during init as well)
-        mock_client.fetch_time.assert_called()
-        # time_offset_ms should be set (int)
-        self.assertIsInstance(client.time_offset_ms, int)
-
-    @patch('exchange_client.ccxt')
-    def test_fetch_account_snapshot_retry_on_1021(self, mock_ccxt):
-        """Test -1021 triggers 1 retry and no recursion."""
-        mock_client = Mock()
-        mock_ccxt.binance.return_value = mock_client
-
-        # First call raises -1021, second succeeds
-        mock_client.fapiPrivateV2_get_account.side_effect = [
-            Exception('-1021 Timestamp error'),
-            {'totalWalletBalance': '1000', 'availableBalance': '900', 'positions': []}
+    @patch.object(ExchangeClient, "sync_time_offset")
+    @patch("exchange_client.ccxt")
+    def test_clock_error_retries_once_and_preserves_open_orders(self, ccxt, sync):
+        transport = ccxt.binance.return_value
+        transport.request.side_effect = [
+            Exception("-1021 Timestamp error"), self.account_response,
+            [{"id": "regular"}], [{"id": "conditional"}],
         ]
+        client = ExchangeClient("test", self.account, skip_validation=True)
+        sync.reset_mock()
 
-        client = ExchangeClient(self.account_id, self.account_config)
-        client.sync_time_offset = Mock()  # Mock sync
+        snapshot = client.get_account_snapshot("LIVE_LITE_GUARD")
 
-        snapshot = client.fetch_account_snapshot('test', None)
+        sync.assert_called_once()
+        self.assertEqual(transport.request.call_args_list, [
+            call("account", api="fapiPrivateV2", method="GET", params={}),
+            call("account", api="fapiPrivateV2", method="GET", params={}),
+            call("openOrders", api="fapiPrivate", method="GET", params={}),
+            call("openAlgoOrders", api="fapiPrivate", method="GET", params={}),
+        ])
+        self.assertEqual(snapshot["open_orders_count"], 2)
 
-        # Should have called sync_time_offset once
-        client.sync_time_offset.assert_called_once()
-        # Should have called fapiPrivateV2_get_account twice
-        self.assertEqual(mock_client.fapiPrivateV2_get_account.call_count, 2)
-        # Should return snapshot
-        self.assertIsNotNone(snapshot)
+    @patch.object(ExchangeClient, "sync_time_offset")
+    @patch("exchange_client.ccxt")
+    def test_unavailable_orders_are_not_reported_as_zero(self, ccxt, _sync):
+        transport = ccxt.binance.return_value
+        transport.request.side_effect = [self.account_response, [], RuntimeError("fixture request failure")]
+        client = ExchangeClient("test", self.account, skip_validation=True)
 
-if __name__ == '__main__':
+        snapshot = client.get_account_snapshot("LIVE_LITE_GUARD")
+
+        self.assertIsNone(snapshot["open_orders_count"])
+
+    @patch.object(ExchangeClient, "sync_time_offset")
+    @patch("exchange_client.ccxt")
+    def test_invalid_position_inventory_fails_snapshot(self, ccxt, _sync):
+        transport = ccxt.binance.return_value
+        transport.request.return_value = dict(self.account_response, positions=[{"positionAmt": "NaN"}])
+        client = ExchangeClient("test", self.account, skip_validation=True)
+
+        self.assertIsNone(client.get_account_snapshot("LIVE_LITE_GUARD"))
+        transport.request.assert_called_once()
+
+
+if __name__ == "__main__":
     unittest.main()

@@ -44,7 +44,12 @@ def sanitize_config_for_hash(cfg: Dict[str, Any]) -> Dict[str, Any]:
             result = {}
             for k, v in obj.items():
                 # Remove known secret keys
-                if k.lower() in ['token', 'bot_token', 'api_key', 'secret', 'password', 'key', 'access_token', 'auth_token']:
+                field = k.lower()
+                if field == 'api_secret' and v in (None, ''):
+                    # Preserve existing lock digests for empty placeholders.
+                    result[k] = v
+                elif field in ['token', 'bot_token', 'api_key', 'api_secret', 'secret',
+                               'password', 'key', 'access_token', 'auth_token']:
                     result[k] = '<REDACTED>'
                 else:
                     result[k] = _sanitize_recursive(v)

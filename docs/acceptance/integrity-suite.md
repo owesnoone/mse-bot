@@ -542,9 +542,9 @@ python tools/audit_all.py --config config.yaml --profile owesnoone ...
 
 ## REFERENCES
 
-- [LIVE-lite Guard Status](LIVE_LITE_GUARD_FINAL_STATUS.md)
-- [LIVE-lite Guard Integration](LIVE_LITE_GUARD_INTEGRATION.md)
-- [LIVE-lite Guard Usage](LIVE_LITE_GUARD_USAGE.md)
+- [LIVE-lite Guard Status](../history/operations/guard-status.md)
+- [LIVE-lite Guard Integration](../history/operations/guard-integration.md)
+- [LIVE-lite Guard Usage](../history/operations/guard-reference.md)
 - [Acceptance Testing](README.md)
 
 ---

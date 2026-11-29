@@ -17,7 +17,7 @@ REM - Python 3.10+ with venv and dependencies
 REM - tmux installed in Ubuntu
 REM
 
-setlocal enabledelayedexpansion
+setlocal DisableDelayedExpansion
 
 set DISTRO=Ubuntu-22.04
 
@@ -41,9 +41,11 @@ echo [INFO] Launching MSE in WSL Ubuntu...
 echo.
 
 REM Run msectl start in WSL
-wsl -d %DISTRO% -- bash -lc "cd /mnt/c/mse_tg_bot && source .venv/bin/activate && python -m tools.msectl start --ini launcher/launcher.ini"
+pushd "%~dp0..\.." || exit /b 2
+wsl -d %DISTRO% -- bash -lc "source .venv/bin/activate && python -m tools.msectl start --ini launcher/launcher.ini"
 
 set EXIT_CODE=%errorlevel%
+popd
 
 if %EXIT_CODE% equ 0 (
     echo.

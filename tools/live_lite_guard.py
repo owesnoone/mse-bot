@@ -23,9 +23,8 @@ Source of truth: unified_events logs all guard decisions; TG is UI only.
 
 from __future__ import annotations
 
-import json
-import os
-from dataclasses import dataclass, asdict
+import math
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -71,12 +70,46 @@ def sanitize_snapshot(snapshot: Optional[Dict[str, Any]]) -> Optional[Dict[str, 
     return safe
 
 
+def account_state_failures(snapshot, now_utc, max_age_seconds):
+    """Return the failures that can be determined from an account snapshot."""
+    if not isinstance(snapshot, dict) or not snapshot:
+        return ["ACCOUNT_SNAPSHOT_FAILED"]
+
+    failures = []
+    if snapshot.get("can_trade") is not True:
+        failures.append("ACCOUNT_CANNOT_TRADE")
+    if snapshot.get("market") != "USD-M Futures":
+        failures.append("ACCOUNT_MARKET_MISMATCH")
+    for field, reason in (
+        ("positions_count", "ACCOUNT_HAS_OPEN_POSITIONS"),
+        ("open_orders_count", "ACCOUNT_HAS_OPEN_ORDERS"),
+    ):
+        count = snapshot.get(field)
+        if type(count) is not int or count < 0:
+            failures.append(f"SNAPSHOT_FIELD_INVALID {field}")
+        elif count:
+            failures.append(f"{reason} {count}")
+
+    try:
+        timestamp = datetime.fromisoformat(str(snapshot.get("ts_utc")).replace("Z", "+00:00"))
+    except ValueError:
+        timestamp = None
+    if timestamp is None or timestamp.utcoffset() is None:
+        return failures + ["SNAPSHOT_TIMESTAMP_INVALID"]
+    age = (now_utc - timestamp).total_seconds()
+    if age < 0:
+        failures.append("SNAPSHOT_TIMESTAMP_FUTURE")
+    elif age > max_age_seconds:
+        failures.append(f"SNAPSHOT_STALE {age:.0f}s > {max_age_seconds}s")
+    return failures
+
+
 def run_live_lite_guard(
     resolved_config: Dict[str, Any],
     account_id: str,
     exchange_client: ExchangeClient,
     config_hash: str,
-    now_utc: datetime,
+    now_utc: Optional[datetime],
     cfg_guard: Optional[Dict[str, Any]] = None
 ) -> GuardResult:
     """
@@ -135,7 +168,7 @@ def run_live_lite_guard(
 
     # === CHECK D: RISK CAP ===
     risk_pct = resolved_config.get('risk_pct', 0.0)
-    if risk_pct < 0.001:
+    if type(risk_pct) not in (int, float) or not math.isfinite(risk_pct) or risk_pct < 0.001:
         checks['RISK_CAP'] = 'FAIL'
         reasons.append(f'RISK_PCT_INVALID {risk_pct}')
     elif risk_pct > live_lite_risk_pct_max:
@@ -145,58 +178,21 @@ def run_live_lite_guard(
         checks['RISK_CAP'] = 'OK'
 
     # === CHECK E: ACCOUNT ZERO-STATE ===
-    snapshot_raw = exchange_client.get_account_snapshot('LIVE_LITE_GUARD')
-    snapshot = sanitize_snapshot(snapshot_raw)
-
-    # Offline/mock support for smoke tests: allow injecting a snapshot via env var
+    read_snapshot = getattr(exchange_client, 'get_account_snapshot', None)
+    snapshot_raw = read_snapshot('LIVE_LITE_GUARD') if ok_client and callable(read_snapshot) else None
+    snapshot = sanitize_snapshot(snapshot_raw) if isinstance(snapshot_raw, dict) else None
+    account_reasons = account_state_failures(
+        snapshot, now_utc or datetime.now(timezone.utc),
+        cfg_guard.get('equity_max_staleness_sec', 120),
+    )
+    if snapshot and snapshot.get('account_id') != account_id:
+        account_reasons.append('SNAPSHOT_ACCOUNT_MISMATCH')
+    if not snapshot and cfg_guard.get('require_snapshot_for_live_lite', True):
+        account_reasons.append('SNAPSHOT_REQUIRED')
+    reasons.extend(account_reasons)
+    checks['ACCOUNT_STATE'] = 'FAIL' if account_reasons else 'OK'
     if not snapshot:
-        mock_path = os.environ.get('MSE_MOCK_SNAPSHOT_PATH', '').strip()
-        if mock_path and Path(mock_path).exists():
-            try:
-                with open(mock_path, 'r', encoding='utf-8') as f:
-                    mock_data = json.load(f)
-                snapshot = sanitize_snapshot(mock_data)
-                checks['MOCK_SNAPSHOT'] = 'OK'
-            except Exception:
-                checks['MOCK_SNAPSHOT'] = 'FAIL'
-
-        if not snapshot:
-            checks['ACCOUNT_SNAPSHOT'] = 'FAIL'
-            reasons.append('ACCOUNT_SNAPSHOT_FAILED')
-    else:
-        staleness_sec = None
-        try:
-            ts_val = snapshot.get('ts_utc')
-            if ts_val:
-                ts_dt = datetime.fromisoformat(str(ts_val).replace('Z', '+00:00')).astimezone(timezone.utc)
-                staleness_sec = (now_utc - ts_dt).total_seconds()
-        except Exception:
-            staleness_sec = None
-
-        if not snapshot.get('can_trade'):
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append('ACCOUNT_CANNOT_TRADE')
-        elif snapshot.get('market') != 'USD-M Futures':
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append(f"ACCOUNT_MARKET_MISMATCH got={snapshot.get('market')}")
-        elif snapshot.get('positions_count', 0) > 0:
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append(f"ACCOUNT_HAS_OPEN_POSITIONS {snapshot.get('positions_count')}")
-        elif snapshot.get('open_orders_count', 0) > 0:
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append(f"ACCOUNT_HAS_OPEN_ORDERS {snapshot.get('open_orders_count')}")
-        else:
-            checks['ACCOUNT_STATE'] = 'OK'
-
-        max_stale = cfg_guard.get('equity_max_staleness_sec', 120)
-        if staleness_sec is not None and staleness_sec > max_stale:
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append(f'SNAPSHOT_STALE {staleness_sec:.0f}s > {max_stale}s')
-
-    if cfg_guard.get('require_snapshot_for_live_lite', True):
-        if not snapshot:
-            checks['ACCOUNT_STATE'] = 'FAIL'
-            reasons.append('SNAPSHOT_REQUIRED')
+        checks['ACCOUNT_SNAPSHOT'] = 'FAIL'
 
     # === CHECK F: PAUSE/KILL SAFETY ===
     pause_path = Path('runtime/pause')

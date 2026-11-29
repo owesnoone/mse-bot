@@ -62,7 +62,10 @@ class LauncherConfig:
     
     @property
     def project_dir(self) -> str:
-        return self.get('mse', 'project_dir', '/mnt/c/mse_tg_bot')
+        setting = self.get('mse', 'project_dir')
+        if not setting:
+            return str(Path(__file__).resolve().parents[1])
+        return str((Path(self.ini_path).resolve().parent / Path(setting)).resolve())
     
     @property
     def python_exe(self) -> str:

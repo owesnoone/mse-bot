@@ -77,6 +77,16 @@ python -m tools.check_account runtime/account_snapshot.json
 
 Run `python -m tools.verify_startup` for the isolated startup regression on generated data.
 
+### 4. Replay cached market data
+
+The included BTC/USDT candles can be replayed from a clean checkout without exchange access. After installing the dependencies, run:
+
+```sh
+python -m tools.replay --config config/replay/config_replay_research.yaml --symbol BTC/USDT --from 2023-10-01 --to 2023-10-03 --offline --out logs/replay/october-2023
+```
+
+Read the decisions, equity curve, and audit verdict in the output directory. The selected configuration uses paper execution during replay. Offline mode stops if a required cache is missing.
+
 ## Verification
 
 | Check | Coverage |

@@ -15,6 +15,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check tracked notification settings
+        shell: bash
+        run: |
+          if git grep -IqE '[0-9]{7,13}:[A-Za-z0-9_-]{30,}' -- .; then
+            echo "A credential-shaped notification setting is tracked."
+            exit 1
+          fi
       - name: Verify source syntax
         run: python -m compileall -q .
       - name: Parse shell launchers
@@ -40,9 +47,11 @@ jobs:
         run: |
           python - <<'PY'
           import contextlib
+          import csv
           from datetime import datetime, timezone
           import io
           import os
+          import runpy
           import json
           from pathlib import Path
           import sys
@@ -140,5 +149,22 @@ jobs:
                               sys.exit("Exported snapshot did not pass the local checker")
               finally:
                   os.chdir(checkout)
+          with tempfile.TemporaryDirectory() as directory:
+              arguments = [
+                  "tools.replay", "--config", "config/replay/config_replay_research.yaml",
+                  "--symbol", "BTC/USDT", "--from", "2023-10-01", "--to", "2023-10-03",
+                  "--offline", "--out", directory,
+              ]
+              with patch.object(sys, "argv", arguments):
+                  runpy.run_module("tools.replay", run_name="__main__")
+              output = Path(directory)
+              with (output / "decision_log.csv").open(encoding="utf-8", newline="") as handle:
+                  if not any(row["decision_id"] for row in csv.DictReader(handle)):
+                      sys.exit("Replay generated no decisions")
+              with (output / "events_unified.csv").open(encoding="utf-8", newline="") as handle:
+                  if not any(row["event_type"].startswith("REPLAY_AUDIT") for row in csv.DictReader(handle)):
+                      sys.exit("Replay did not record the audit decision")
+              if not (output / "replay_audit.json").is_file():
+                  sys.exit("Replay did not write the audit report")
           sys.exit(bool(blocked))
           PY

@@ -19,6 +19,9 @@ import pandas as pd
 
 from core.replay_audit import audit_replay_performance
 from core.edge_decay import EdgeDecay
+from core.features import structure_bias
+from core.log_headers import DECISION_LOG_HEADER, EVENTS_UNIFIED_HEADER, EXECUTION_LOG_HEADER, OUTCOME_LOG_HEADER
+from core.mse import classify_state
 
 from data.feed import make_exchange, fetch_ohlcv_df
 from data.cache_ohlcv import CacheCfg, load_cached
@@ -778,12 +781,14 @@ class PaperPosition:
 # Data load
 # =========================
 
-def _load_df(cfg: dict, symbol: str, tf: str, limit: int) -> pd.DataFrame:
+def _load_df(cfg: dict, symbol: str, tf: str, limit: int, *, offline: bool = False) -> pd.DataFrame:
     cache_cfg = cfg.get("data_cache", {}) or {}
     cache_root = cache_cfg.get("ohlcv_root", "data_cache/ohlcv")
     cached = load_cached(CacheCfg(root=str(cache_root)), symbol, tf)
     if cached is not None and len(cached) > 0:
         return cached.tail(limit) if limit else cached
+    if offline:
+        raise FileNotFoundError(f"No readable cached OHLCV for {symbol} {tf} under {cache_root}")
 
     exch_cfg = cfg.get("exchange", {}) or {}
     ex = make_exchange(
@@ -806,6 +811,7 @@ def main() -> None:
     parser.add_argument("--from", dest="from_date", help="Start date ISO or YYYY-MM-DD")
     parser.add_argument("--to", dest="to_date", help="End date ISO or YYYY-MM-DD")
     parser.add_argument("--out", help="Explicit out_dir")
+    parser.add_argument("--offline", action="store_true", help="Read cached candles only.")
     parser.add_argument("--events", action="store_true", help="Print events to console")
     parser.add_argument("--audit", action="store_true", default=True, help="Enable replay audit")
     parser.add_argument("--audit_start_equity", type=float, default=1000.0, help="Starting equity for audit")
@@ -902,6 +908,14 @@ def main() -> None:
     else:
         max_bars = max_bars_cfg
     warmup_bars = int(replay_cfg.get("warmup_bars", 200))
+
+    print("[REPLAY] loading data…")
+    try:
+        df_h = _load_df(cfg, symbol, htf, max_bars, offline=args.offline)
+        df_m = _load_df(cfg, symbol, mtf, max_bars, offline=args.offline)
+        df_l = _load_df(cfg, symbol, ltf, max_bars, offline=args.offline)
+    except FileNotFoundError as error:
+        parser.exit(1, f"Replay: {error}\n")
 
     # Output path
     run_dir = None
@@ -1079,12 +1093,6 @@ def main() -> None:
         ]:
             if not os.path.exists(path) or os.path.getsize(path) == 0:
                 _append_csv(path, header, {})
-    print("[REPLAY] loading data…")
-
-    df_h = _load_df(cfg, symbol, htf, max_bars)
-    df_m = _load_df(cfg, symbol, mtf, max_bars)
-    df_l = _load_df(cfg, symbol, ltf, max_bars)
-
     ltf_bars_loaded = len(df_l) if df_l is not None else 0
     htf_bars_loaded = len(df_h) if df_h is not None else 0
     data_first_ts_utc = df_l.index[0].isoformat() if df_l is not None and len(df_l) else ""
@@ -3449,32 +3457,6 @@ def main() -> None:
                 ltf_context["confirmation_seen"] = True
             if detector_returned:
                 confirm_seen = True
-        if pullback_passed_for_confirm and detector_called and confirm_probe_enabled:
-            reason_for_none = ""
-            pattern_components_json = ""
-            pattern_components_signature = ""
-            if isinstance(meta, dict):
-                components_eval = meta.get("components_eval") or {}
-                miss_top = meta.get("top_miss_component", "")
-                pattern_components_json = json.dumps(
-                    {"hit": components_eval, "miss_top": miss_top, "components_total": meta.get("components_total", 0)},
-                    ensure_ascii=False,
-                )
-                hits_sorted = [k for k, v in components_eval.items() if v]
-                pattern_components_signature = ",".join(sorted(hits_sorted)) if hits_sorted else "none"
-            if detector_returned:
-                reason_for_none = "pattern_found"
-            else:
-                reason_for_none = (meta.get("reason") if isinstance(meta, dict) else "") or (
-                    "exception" if detector_exception_type else "no_pattern"
-                )
-            _emit_confirm_detector_probe(
-                return_reason=reason_for_none,
-                exception_type=detector_exception_type,
-                pattern_components_json=pattern_components_json,
-                pattern_components_signature=pattern_components_signature,
-            )
-
         def _emit_confirm_detector_probe(
             *, return_reason: str, exception_type: str | None, pattern_components_json: str, pattern_components_signature: str
         ) -> None:
@@ -3520,6 +3502,32 @@ def main() -> None:
                 ),
             }
             _append_csv(confirm_detector_path, CONFIRM_DETECTOR_HEADER, row)
+
+        if pullback_passed_for_confirm and detector_called and confirm_probe_enabled:
+            reason_for_none = ""
+            pattern_components_json = ""
+            pattern_components_signature = ""
+            if isinstance(meta, dict):
+                components_eval = meta.get("components_eval") or {}
+                miss_top = meta.get("top_miss_component", "")
+                pattern_components_json = json.dumps(
+                    {"hit": components_eval, "miss_top": miss_top, "components_total": meta.get("components_total", 0)},
+                    ensure_ascii=False,
+                )
+                hits_sorted = [k for k, v in components_eval.items() if v]
+                pattern_components_signature = ",".join(sorted(hits_sorted)) if hits_sorted else "none"
+            if detector_returned:
+                reason_for_none = "pattern_found"
+            else:
+                reason_for_none = (meta.get("reason") if isinstance(meta, dict) else "") or (
+                    "exception" if detector_exception_type else "no_pattern"
+                )
+            _emit_confirm_detector_probe(
+                return_reason=reason_for_none,
+                exception_type=detector_exception_type,
+                pattern_components_json=pattern_components_json,
+                pattern_components_signature=pattern_components_signature,
+            )
 
         def _emit_confirm_dispatch_probe(*, exit_reason: str, detector_called: bool, detector_returned: bool, detector_count: int | None, detector_strength: float | None, has_blob: bool, has_signal_field: bool, signal_raw_type: str | None, signal_raw_len: int | None) -> None:
             nonlocal confirm_dispatch_path
@@ -4216,38 +4224,29 @@ def main() -> None:
                 avg_wl_min=args.audit_avg_wl_min,
                 avg_loss_max=args.audit_avg_loss_max
             )
-        # Emit audit event
-        _append_csv(
-            events_unified_path,
-            EVENTS_UNIFIED_HEADER,
-            {
-                "ts_utc": datetime.now(timezone.utc).isoformat(),
-                "run_id": run_meta["run_id"],
-                "symbol": run_meta.get("symbol", ""),
-                "decision_id": "",
-                "action_id": "",
-                "event_type": "REPLAY_AUDIT" if audit_report["verdict"] == "GO" else "REPLAY_AUDIT_FAIL",
-                "side": "",
-                "price": "",
-                "qty": "",
-                "r_multiple": "",
-                "equity": "",
-                "confidence_final": "",
-                "market_state": "",
-                "fsm_state": "",
-                "reason": f"verdict={audit_report['verdict']}",
-                "source": "AUDIT",
-                "payload": json.dumps({
-                    "verdict": audit_report["verdict"],
-                    "total_return_pct": audit_report.get("total_return_pct", 0),
-                    "monthly_geo_pct": audit_report.get("monthly_geo_pct", 0),
-                    "max_dd_pct": audit_report.get("max_dd_pct", 0),
-                    "expectancy_R": audit_report.get("expectancy_R", 0),
-                    "trades_per_month": audit_report.get("trades_per_month", 0),
-                    "fail_reasons": audit_report.get("fail_reasons", [])
-                })
-            }
-        )
+            # Emit audit event
+            _append_csv(
+                events_unified_path,
+                EVENTS_UNIFIED_HEADER,
+                {
+                    "ts_utc": datetime.now(timezone.utc).isoformat(),
+                    "run_id": run_id,
+                    "symbol": symbol,
+                    "decision_id": "",
+                    "action_id": "",
+                    "event_type": "REPLAY_AUDIT" if audit_report["verdict"] == "GO" else "REPLAY_AUDIT_FAIL",
+                    "side": "",
+                    "price": "",
+                    "qty": "",
+                    "r_multiple": "",
+                    "equity": "",
+                    "confidence_final": "",
+                    "market_state": "",
+                    "fsm_state": "",
+                    "reason": f"verdict={audit_report['verdict']}",
+                    "source": "AUDIT",
+                }
+            )
     except Exception as e:
         print(f"[AUDIT] Error: {e}")
 

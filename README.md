@@ -2,7 +2,7 @@
 
 **A small Python project that demonstrates how a futures bot checks account data before starting and records its decision for inspection.**
 
-`Python 3.10+` · `JSON snapshots` · `CSV events` · `Offline verification`
+`Python 3.9+ for the demo` · `JSON snapshots` · `CSV events`
 
 [Data flow](#data-flow) · [Run offline](#run-offline) · [What the checks prove](#what-the-checks-prove) · [Project map](#project-map)
 
@@ -29,27 +29,21 @@ flowchart TD
 
 ## Run offline
 
-In a disposable checkout, use Python 3.9 or newer for these offline commands. The targeted tests use the standard library and require no API keys. On Windows, replace `python3` with `py -3` if needed.
+From the repository root, run the demo with Python 3.9 or newer. It uses the standard library. On Windows, use `py -3` in place of `python3`.
 
 ```sh
-python3 -m unittest discover -s tests -p "test_equity_manager.py" -v
-python3 -m unittest discover -s tests -p "test_no_open_blocked.py" -v
+python3 -m tools.portfolio_demo
+python3 -m unittest tests.test_equity_manager -v
 ```
 
-Use a disposable checkout because these tests write local fixtures, and the event test replaces `logs/events_unified.csv`. A production checkout or account export is unnecessary.
+The demo generates an account snapshot in a temporary directory, passes it to the real startup guard through a mock exchange client, and prints the resulting CSV events. It also runs the same guard with no snapshot and checks equity fallback. It does not use your checkout's account files.
 
-### See a guard pass and a guard failure
-
-Run these commands from the disposable checkout. The smoke runner substitutes a fake exchange client. The unused config path makes it use its built-in defaults.
-
-```sh
-python3 -c "import json; from datetime import datetime, timezone; from pathlib import Path; Path('fixture.json').write_text(json.dumps(dict(account_id='demo', market='USD-M Futures', equity=1000, free_margin=900, positions_count=0, open_orders_count=0, can_trade=True, ts_utc=datetime.now(timezone.utc).isoformat())), encoding='utf-8')"
-python3 -m tools.smoke_runner --config offline-unused.yaml --profile demo --guard_pass --mock_snapshot fixture.json
-python3 -m tools.smoke_runner --config offline-unused.yaml --profile demo --guard_fail
-python3 -m tools.smoke_runner --config offline-unused.yaml --equity_update
+```text
+MSE Bot | Synthetic startup journal
+LIVE_LITE_GUARD_OK     synthetic snapshot accepted
+LIVE_LITE_GUARD_FAIL   ACCOUNT_SNAPSHOT_FAILED | SNAPSHOT_REQUIRED
+EQUITY_UPDATE          FALLBACK
 ```
-
-Open `logs/events_unified.csv` and look for `LIVE_LITE_GUARD_OK`, `LIVE_LITE_GUARD_FAIL`, and `EQUITY_UPDATE`. The first run uses the synthetic snapshot. The second exercises the missing-snapshot path.
 
 ## What the checks prove
 
@@ -58,10 +52,10 @@ Open `logs/events_unified.csv` and look for `LIVE_LITE_GUARD_OK`, `LIVE_LITE_GUA
 | Fresh snapshot | Equity uses the snapshot as its source. |
 | Stale snapshot | The equity manager can read a valid curve as a fallback. |
 | Missing required snapshot | Equity reports fallback rather than a fresh account source. |
-| Synthetic event check | The fixture contains an equity update and no OPEN events. This is a logging check. |
+| Offline startup journal | The same guard accepts the synthetic snapshot, rejects a missing one, and records the fallback equity source. |
 | Future timestamp | A regression test verifies that a future-dated snapshot cannot set the equity source or floor. [Merged fix](https://github.com/owesnoone/mse-bot/pull/3) |
 
-[Offline CI evidence](https://github.com/owesnoone/mse-bot/actions/runs/46078447209) covers the equity source and timestamp tests. Full dependency reproducibility, live exchange behavior, and financial performance remain unverified.
+[Offline CI](https://github.com/owesnoone/mse-bot/actions/workflows/offline-equity.yml) runs the four equity regressions and the startup demo with network access blocked. Full dependency reproducibility, live exchange behavior, and financial performance remain unverified.
 
 ## Project map
 
@@ -69,7 +63,7 @@ Open `logs/events_unified.csv` and look for `LIVE_LITE_GUARD_OK`, `LIVE_LITE_GUA
 | --- | --- |
 | Equity and decision logic | [core/](core/) |
 | Market data | [data/](data/) |
-| Offline smoke tooling | [tools/smoke_runner.py](tools/smoke_runner.py) |
+| Offline demo and smoke tooling | [Demo](tools/portfolio_demo.py) · [Smoke runner](tools/smoke_runner.py) |
 | Regression tests | [tests/](tests/) |
 | Engineering notes and archived guides | [Documentation index](docs/README.md) |
 

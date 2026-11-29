@@ -21,14 +21,12 @@ venv/
 .vscode/
 
 # Runtime state (never commit)
-runtime/
+/runtime/*
+!/runtime/*.py
+!/runtime/mock_snapshot.json
+!/runtime/mock_bad_snapshot.json
 mse.lock
 run/mse.lock
-runtime/launcher_status.json
-runtime/stack_meta.json
-
-# Logs
-runtime/logs/
 *.log
 
 # Acceptance artifacts
@@ -37,3 +35,9 @@ artifacts/
 # OS / temp
 .DS_Store
 Thumbs.db
+
+# Local diagnostic output
+/nohup.out
+/output[0-9]*.txt
+/output.txt
+/temp_*.txt

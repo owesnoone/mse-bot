@@ -992,7 +992,7 @@ def main() -> None:
     (pack_dir / "pack_report.txt").write_text("\n".join(report_lines), encoding="utf-8")
 
     # PACK AUDIT: write canonical artifact to logs/pack_audit_summary.json
-    # Run: python3 tools/replay_pack.py --config config_replay_edge_accept.yaml --symbols ETH/USDT --preset fast --out_dir logs
+    # Run: python3 tools/replay_pack.py --config config/replay/config_replay_edge_accept.yaml --symbols ETH/USDT --preset fast --out_dir logs
     audits = collect_pack_audits(pack_dir)
     pack_audit = summarize_pack_audits(audits)
     

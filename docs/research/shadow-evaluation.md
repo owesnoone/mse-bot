@@ -8,8 +8,8 @@ Run the tool using the module command:
 
 ```bash
 python -m tools.shadow_eval \
-  --config config_replay_edge_accept.yaml \
-  --windows windows_edge_decay_mid.yaml \
+  --config config/replay/config_replay_edge_accept.yaml \
+  --windows config/windows/windows_edge_decay_mid.yaml \
   --out logs/shadow_eval \
   --baseline_pack_id edge_eval_A \
   --shadow_pack_id edge_eval_B \

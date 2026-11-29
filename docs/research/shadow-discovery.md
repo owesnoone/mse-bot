@@ -121,7 +121,7 @@ Tests cover:
 - Apply logic for CUT_L1 and ALLOW states
 
 ## Next Steps
-- **Stage 10.3**: Use `tools/shadow_eval.py` for A/B evaluation of applied shadow policies (see `docs/shadow_eval.md`)
+- **Stage 10.3**: Use `tools/shadow_eval.py` for A/B evaluation of applied shadow policies (see [shadow evaluation guide](shadow-evaluation.md))
 
 Tests cover:
 - Trade parsing and matching functions

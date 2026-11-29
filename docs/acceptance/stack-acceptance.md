@@ -401,7 +401,7 @@ A: All artifacts accumulate in `artifacts/stack_acceptance_*`. Delete old runs m
 
 - [LAUNCHER_SPEC.md](LAUNCHER_SPEC.md) - One-click launcher specification
 - [STACK_LAUNCHER_SPEC.md](STACK_LAUNCHER_SPEC.md) - Stack-aware multi-process spec
-- [acceptance.md](acceptance.md) - Manual acceptance criteria
+- [acceptance.md](README.md) - Manual acceptance criteria
 
 ---
 

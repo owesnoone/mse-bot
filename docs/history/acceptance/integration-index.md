@@ -31,13 +31,13 @@ Checklist-based guide with 7 phases. Print it out. Check off as you go.
    - **Use this when**: Checking status
 
 ### Detailed Guides (UNDERSTAND DEEPLY)
-3. **[LIVE_lite_BOOTSTRAP_GUIDE.md](../../LIVE_lite_BOOTSTRAP_GUIDE.md)** - 15 minute read
+3. **[LIVE_lite_BOOTSTRAP_GUIDE.md](../../operations/live-lite-bootstrap.md)** - 15 minute read
    - 5 practical steps to first trade
    - Explains WHY each step matters
    - Troubleshooting section
    - **Use this when**: Need step-by-step help
 
-4. **[INTEGRATION_SUITE_FINAL_DELIVERY.md](../../INTEGRATION_SUITE_FINAL_DELIVERY.md)** - 20 minute read
+4. **[INTEGRATION_SUITE_FINAL_DELIVERY.md](integration-final-delivery.md)** - 20 minute read
    - System architecture
    - How each stage works
    - Test results
@@ -50,7 +50,7 @@ Checklist-based guide with 7 phases. Print it out. Check off as you go.
    - Component breakdown
    - **Use this when**: Needing full technical context
 
-6. **[INTEGRITY_SUITE.md](../../INTEGRITY_SUITE.md)** - Reference
+6. **[INTEGRITY_SUITE.md](../../acceptance/integrity-suite.md)** - Reference
    - Complete architecture documentation
    - Event catalog
    - Alert system
@@ -336,9 +336,9 @@ Good luck! 🚀
 **Navigation**:
 - [YOUR_PATH_TO_FIRST_TRADE.md](../operations/original-first-run-guide.md) ← Start here
 - [QUICK_REFERENCE.md](integration-quick-reference.md) ← Commands
-- [LIVE_lite_BOOTSTRAP_GUIDE.md](../../LIVE_lite_BOOTSTRAP_GUIDE.md) ← Detailed help
+- [LIVE_lite_BOOTSTRAP_GUIDE.md](../../operations/live-lite-bootstrap.md) ← Detailed help
 - [CAPSTONE_DELIVERY.md](integration-capstone-delivery.md) ← Full picture
-- [INTEGRATION_SUITE_FINAL_DELIVERY.md](../../INTEGRATION_SUITE_FINAL_DELIVERY.md) ← Technical
+- [INTEGRATION_SUITE_FINAL_DELIVERY.md](integration-final-delivery.md) ← Technical
 
 ---
 

@@ -1,4 +1,4 @@
 replay:
-  out_dir: tmp_present
+  out_dir: tests/fixtures/audit/present
 pre_live_check:
   require_pack_audit: true

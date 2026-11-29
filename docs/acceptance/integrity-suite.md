@@ -545,7 +545,7 @@ python tools/audit_all.py --config config.yaml --profile owesnoone ...
 - [LIVE-lite Guard Status](LIVE_LITE_GUARD_FINAL_STATUS.md)
 - [LIVE-lite Guard Integration](LIVE_LITE_GUARD_INTEGRATION.md)
 - [LIVE-lite Guard Usage](LIVE_LITE_GUARD_USAGE.md)
-- [Acceptance Testing](acceptance.md)
+- [Acceptance Testing](README.md)
 
 ---
 

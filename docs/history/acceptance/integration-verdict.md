@@ -188,11 +188,11 @@ OVERALL: PASS ✅
 
 ## 💾 Artifacts
 
-- ✅ [tests/test_integration_suite.py](../tests/test_integration_suite.py) - 5 tests, real I/O
-- ✅ [tools/integration_suite.py](../tools/integration_suite.py) - 4-stage validator
-- ✅ [core/health_monitor.py](../core/health_monitor.py) - 8-check runtime monitor
-- ✅ [tools/forensics_check.py](../tools/forensics_check.py) - 7-invariant validator
-- ✅ [configs/config.lock.json](../configs/config.lock.json) - Configuration lockfile
+- ✅ [tests/test_integration_suite.py](../../../tests/test_integration_suite.py) - 5 tests, real I/O
+- ✅ [tools/integration_suite.py](../../../tools/integration_suite.py) - 4-stage validator
+- ✅ [core/health_monitor.py](../../../core/health_monitor.py) - 8-check runtime monitor
+- ✅ [tools/forensics_check.py](../../../tools/forensics_check.py) - 7-invariant validator
+- ✅ [configs/config.lock.json](../../../configs/config.lock.json) - Configuration lockfile
 
 ---
 

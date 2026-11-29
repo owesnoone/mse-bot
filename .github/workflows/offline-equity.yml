@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run isolated equity tests
+      - name: Run isolated equity tests and startup demo
         run: |
           python - <<'PY'
           import sys
@@ -28,5 +28,9 @@ jobs:
           sys.addaudithook(block_network)
           suite = unittest.defaultTestLoader.loadTestsFromName('tests.test_equity_manager')
           result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.wasSuccessful() and not blocked:
+              from tools.portfolio_demo import main as run_demo
+
+              run_demo()
           sys.exit(not result.wasSuccessful() or bool(blocked))
           PY

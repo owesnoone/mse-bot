@@ -183,7 +183,7 @@
 
 ### Step 1: Read (2 minutes)
 
-👉 **Open**: [START_HERE_LAUNCHER.md](START_HERE_LAUNCHER.md)
+👉 **Open**: [START_HERE_LAUNCHER.md](start-here.md)
 
 Follow the simple 5-step setup.
 

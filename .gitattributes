@@ -1,9 +1,10 @@
-# Exclude runtime and artifacts from archives
-runtime/                 export-ignore
-artifacts/               export-ignore
-launcher_status.json     export-ignore
-stack_meta.json          export-ignore
-mse.lock                 export-ignore
-run/mse.lock             export-ignore
-# Optional: logs
-runtime/logs/            export-ignore
+# Keep the runtime Python package in source archives.
+/runtime/*               export-ignore
+/runtime/*.py            -export-ignore
+/runtime/mock_snapshot.json -export-ignore
+/runtime/mock_bad_snapshot.json -export-ignore
+
+# Exclude generated output.
+/artifacts/**            export-ignore
+/mse.lock                export-ignore
+/run/mse.lock            export-ignore

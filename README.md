@@ -1,69 +1,70 @@
 # MSE Bot
 
-Python-based trading-system engineering project with equity-state handling, risk guards, event logging and offline validation tools.
+**A small Python project that demonstrates how a futures bot checks account data before starting and records its decision for inspection.**
 
-> Engineering demonstration only. No profitability, production reliability, or live trading performance is claimed. Public release requires a separate source/history security and licensing audit.
+`Python 3.9+ for the demo` · `JSON snapshots` · `CSV events`
 
-## Portfolio overview
+[Data flow](#data-flow) · [Run offline](#run-offline) · [What the checks prove](#what-the-checks-prove) · [Project map](#project-map)
 
-| Area | Evidence in the documented workflow |
+## Data flow
+
+```mermaid
+flowchart TD
+    Market["Exchange OHLCV and derivative data"] --> Signals["Feed and strategy inputs"]
+    Snapshot["Timestamped account snapshot"] --> Equity["Equity and fallback calculation"]
+    Equity --> Guard["Startup checks and decision"]
+    Guard --> Runner["Bot runtime"]
+    Signals --> Runner
+    Guard --> Events
+    Runner --> Events["Structured CSV events"]
+```
+
+| Data | Source | Where to inspect it |
+| --- | --- | --- |
+| Price candles | Exchange OHLCV through CCXT, converted to a timestamp-indexed table | [Market feed](data/feed.py) |
+| Funding and open interest | Public Binance USD-M endpoints in the derivatives module | [Derivatives inputs](data/derivatives.py) |
+| Account equity | Timestamped account snapshot, then a recorded equity curve or a configured fallback where applicable | [Equity manager](core/equity.py) |
+| Guard decisions | The startup guard reports account, configuration, and risk checks | [Guard](tools/live_lite_guard.py) · [Event writer](tools/smoke_runner.py) |
+| Demo inputs | Tests write small synthetic snapshots and inspect the resulting state or events | [Equity tests](tests/test_equity_manager.py) |
+
+## Run offline
+
+From the repository root, run the demo with Python 3.9 or newer. It uses the standard library. On Windows, use `py -3` in place of `python3`.
+
+```sh
+python3 -m tools.portfolio_demo
+python3 -m unittest tests.test_equity_manager -v
+```
+
+The demo generates an account snapshot in a temporary directory, passes it to the real startup guard through a mock exchange client, and prints the resulting CSV events. It also runs the same guard with no snapshot and checks equity fallback. It does not use your checkout's account files.
+
+```text
+MSE Bot | Synthetic startup journal
+LIVE_LITE_GUARD_OK     synthetic snapshot accepted
+LIVE_LITE_GUARD_FAIL   ACCOUNT_SNAPSHOT_FAILED | SNAPSHOT_REQUIRED
+EQUITY_UPDATE          FALLBACK
+```
+
+## What the checks prove
+
+| Case | Observed behavior |
 | --- | --- |
-| Python | Equity management, position sizing and guard logic |
-| Reliability | Freshness checks, fallback handling and fail-closed entry guards |
-| Observability | Structured CSV events and equity-update diagnostics |
-| Testing | Documented offline smoke runner and targeted unit-test commands |
-| Current limitations | Fresh execution evidence, clean setup, dependency pinning and full repository hygiene still require verification |
+| Fresh snapshot | Equity uses the snapshot as its source. |
+| Stale snapshot | The equity manager can read a valid curve as a fallback. |
+| Missing required snapshot | Equity reports fallback rather than a fresh account source. |
+| Offline startup journal | The same guard accepts the synthetic snapshot, rejects a missing one, and records the fallback equity source. |
+| Future timestamp | A regression test verifies that a future-dated snapshot cannot set the equity source or floor. [Merged fix](https://github.com/owesnoone/mse-bot/pull/3) |
 
-## Offline verification (Windows PowerShell)
+[Offline CI](https://github.com/owesnoone/mse-bot/actions/workflows/offline-equity.yml) runs the four equity regressions and the startup demo with network access blocked. Full dependency reproducibility, live exchange behavior, and financial performance remain unverified.
 
-Use an isolated test environment, synthetic inputs and no exchange credentials. Do not start live trading. Review the smoke runner and config first to verify that the offline path cannot place orders.
+## Project map
 
-```powershell
-$now = (Get-Date).ToUniversalTime().ToString("o")
-$snapshot = @{
-    account_id="portfolio-demo"; market="USD-M Futures"
-    equity=1000; free_margin=900
-    positions_count=0; open_orders_count=0; can_trade=$true
-    ts_utc=$now
-} | ConvertTo-Json -Compress
-New-Item -ItemType Directory -Force -Path runtime | Out-Null
-Set-Content -Path runtime/mock_snapshot.json -Value $snapshot
+| Area | Path |
+| --- | --- |
+| Equity and decision logic | [core/](core/) |
+| Market data | [data/](data/) |
+| Offline demo and smoke tooling | [Demo](tools/portfolio_demo.py) · [Smoke runner](tools/smoke_runner.py) |
+| Regression tests | [tests/](tests/) |
+| Engineering notes and archived guides | [Documentation index](docs/README.md) |
 
-# Fresh synthetic snapshot
-py -m tools.smoke_runner --config config.yaml --guard_pass --mock_snapshot (Join-Path $PWD "runtime/mock_snapshot.json")
-
-# Missing or stale snapshot
-$env:MSE_MOCK_SNAPSHOT_PATH = ""
-py -m tools.smoke_runner --config config.yaml --guard_fail
-
-# Startup observability
-py -m tools.smoke_runner --config config.yaml --equity_update
-```
-
-Expected checks (not newly executed in this documentation update):
-
-- `EQUITY_UPDATE` includes source (SNAPSHOT, CURVE or CONFIG), freshness/fallback flags, drawdown, effective risk percentage and block reason.
-- Fresh snapshot produces `LIVE_LITE_GUARD_OK`; missing/stale snapshot produces `LIVE_LITE_GUARD_FAIL` with the applicable reason.
-- Blocked risk state produces no OPEN / OPEN_EXECUTED events.
-- The smoke run does not alter executed-only `equity_curve.csv` accounting.
-
-## Unit tests
-
-```powershell
-py -m unittest tests.test_equity_manager -v
-py -m unittest tests.test_no_open_blocked -v
-```
-
-These cover freshness, fallback and blocked-open behavior. Record actual test output and commit SHA before reporting pass counts.
-
-## Release readiness
-
-- [ ] Confirm clean installation and pinned dependencies.
-- [ ] Reproduce smoke and unit tests without external credentials.
-- [ ] Audit source and complete Git history, releases, logs and datasets for secrets, personal information and licensing.
-- [ ] Add architecture diagram and synthetic event example.
-- [ ] Record independently reproducible results and limitations.
-
-## Repository organization
-
-Follow [FILE_LAYOUT_POLICY.md](docs/organization/FILE_LAYOUT_POLICY.md) and [AGENTS.md](AGENTS.md). Remaining disorder is technical debt, not completed cleanup. Keep runtime, logs and real credentials outside Git. No runtime or trading behavior was changed by this README revision.
+Maintained by [Vladislav Gubanov](https://github.com/owesnoone). The release review tracks historical files and publication checks. [Release checklist](https://github.com/owesnoone/mse-bot/issues/2)

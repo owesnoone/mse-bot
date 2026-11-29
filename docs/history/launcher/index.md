@@ -8,37 +8,37 @@
 
 ### Start Immediately (No Time for Reading)
 
-👉 **Read**: [START_HERE_LAUNCHER.md](START_HERE_LAUNCHER.md)
+👉 **Read**: [START_HERE_LAUNCHER.md](start-here.md)
 
 *5 minutes to setup, then 1 click to start trading*
 
 ### Understand the Complete System
 
-👉 **Read**: [LAUNCHER_README.md](LAUNCHER_README.md)
+👉 **Read**: [LAUNCHER_README.md](overview.md)
 
 *Complete guide with all features explained*
 
 ### Get Just the Essentials
 
-👉 **Read**: [QUICKSTART_LAUNCHER.md](QUICKSTART_LAUNCHER.md)
+👉 **Read**: [QUICKSTART_LAUNCHER.md](quick-start.md)
 
 *30-second setup + quick reference*
 
 ### Know Every Detail
 
-👉 **Read**: [ONE_CLICK_LAUNCHER.md](ONE_CLICK_LAUNCHER.md)
+👉 **Read**: [ONE_CLICK_LAUNCHER.md](one-click-launcher.md)
 
 *Complete reference: all options, all checks, all scenarios*
 
 ### Check Technical Details
 
-👉 **Read**: [LAUNCHER_IMPLEMENTATION.md](LAUNCHER_IMPLEMENTATION.md)
+👉 **Read**: [LAUNCHER_IMPLEMENTATION.md](implementation.md)
 
 *Testing, statistics, architecture*
 
 ### See What Was Delivered
 
-👉 **Read**: [LAUNCHER_DELIVERY.md](LAUNCHER_DELIVERY.md)
+👉 **Read**: [LAUNCHER_DELIVERY.md](delivery.md)
 
 *Acceptance criteria, implementation stats*
 
@@ -361,9 +361,9 @@ After setup, verify everything works:
 
 ### Next Steps
 
-1. **If you're new:** Read [START_HERE_LAUNCHER.md](START_HERE_LAUNCHER.md)
-2. **If you want details:** Read [LAUNCHER_README.md](LAUNCHER_README.md)
-3. **If you need help:** Read [ONE_CLICK_LAUNCHER.md](ONE_CLICK_LAUNCHER.md) → Troubleshooting
+1. **If you're new:** Read [START_HERE_LAUNCHER.md](start-here.md)
+2. **If you want details:** Read [LAUNCHER_README.md](overview.md)
+3. **If you need help:** Read [ONE_CLICK_LAUNCHER.md](one-click-launcher.md) → Troubleshooting
 
 ### That's It!
 

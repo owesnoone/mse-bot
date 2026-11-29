@@ -3,9 +3,9 @@ AB runner for pullback FIX-A (fallback swing supply) in replay research mode.
 
 Usage:
 python -m tools.ab_pullback_fix_a \
-  --baseline_config config_replay_research_baseline.yaml \
-  --tweak_config config_replay_research.yaml \
-  --windows windows_2023_10_01_10.yaml \
+  --baseline_config config/replay/config_replay_research_baseline.yaml \
+  --tweak_config config/replay/config_replay_research.yaml \
+  --windows config/windows/windows_2023_10_01_10.yaml \
   --symbols BTC/USDT \
   --out logs/replay_pack \
   --policy_mode RESEARCH \

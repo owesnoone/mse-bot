@@ -27,10 +27,10 @@ def _make_probe_config(base_cfg: Path) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run fast replay pack with pullback probe enabled and inspect it.")
-    ap.add_argument("--config", default="config_replay_research.yaml", help="Config to use for replay pack")
+    ap.add_argument("--config", default="config/replay/config_replay_research.yaml", help="Config to use for replay pack")
     ap.add_argument("--out", default="logs/replay_pack", help="Output root for pack")
     ap.add_argument("--policy_mode", default="RESEARCH")
-    ap.add_argument("--windows", default="windows_2023_10_01_10.yaml", help="Windows file to use for fast probe")
+    ap.add_argument("--windows", default="config/windows/windows_2023_10_01_10.yaml", help="Windows file to use for fast probe")
     ap.add_argument("--symbols", default="BTC/USDT,ETH/USDT")
     ap.add_argument("--pack_id", default="probe_fast_pullback")
     args = ap.parse_args()

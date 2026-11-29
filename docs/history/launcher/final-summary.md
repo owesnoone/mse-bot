@@ -499,7 +499,7 @@ All components:
 
 ### Next Step For Users
 
-**Read**: [START_HERE_LAUNCHER.md](START_HERE_LAUNCHER.md)
+**Read**: [START_HERE_LAUNCHER.md](start-here.md)
 
 Then: Double-click ▶️ START MSE and start trading!
 

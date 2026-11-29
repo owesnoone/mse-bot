@@ -172,7 +172,7 @@ DIAGNOSTICS & FIX SUGGESTIONS
 ### Modified Files
 
 - [tools/msectl.py](../../tools/msectl.py) - Added `cmd_acceptance()`, updated argparse
-- [ACCEPTANCE_MSE.cmd](../../ACCEPTANCE_MSE.cmd) - NEW Windows launcher
+- [ACCEPTANCE_MSE.cmd](../../scripts/launchers/ACCEPTANCE_MSE.cmd) - NEW Windows launcher
 - [docs/acceptance/stack-acceptance.md](stack-acceptance.md) - NEW comprehensive docs
 
 ### Not Modified (by design)

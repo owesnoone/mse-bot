@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Quick test to verify msectl imports correctly."""
 import sys
-sys.path.insert(0, '/mnt/c/mse_tg_bot')
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 try:
     from tools.msectl import read_run_meta, read_stack_meta

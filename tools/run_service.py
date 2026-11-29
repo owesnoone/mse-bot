@@ -495,6 +495,8 @@ def main():
     args = parser.parse_args()
     if args.snapshot_out and not args.account_probe:
         parser.error("--snapshot-out requires --account_probe")
+    if args.snapshot_out and args.snapshot_out.resolve() in (Path(args.config).resolve(), Path(args.lock_path).resolve()):
+        parser.error("--snapshot-out must differ from the configuration and lock paths")
     if args.account_probe and (args.live_lite or args.armed):
         parser.error("--account_probe cannot be combined with an armed launch")
     print(f"Args parsed: mode={args.mode}, armed={args.armed}, dry_run={args.dry_run}")

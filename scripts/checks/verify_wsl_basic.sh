@@ -1,7 +1,7 @@
 #!/bin/bash
 # Minimal WSL verification - no long operations
 
-cd /mnt/c/mse_tg_bot
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." || exit 2
 
 echo "STEP 1: Basic checks"
 test -f config.yaml && echo "✓ config.yaml exists" || echo "✗ missing config.yaml"
@@ -19,11 +19,11 @@ find tools tests docs -name "*integration*" -type f 2>/dev/null | sort
 
 echo ""
 echo "STEP 4: Key files from previous delivery"
-ls -lh /mnt/c/mse_tg_bot/tools/audit_all.py /mnt/c/mse_tg_bot/tools/forensics_check.py /mnt/c/mse_tg_bot/core/health_monitor.py 2>&1 | grep -v "^total"
+ls -lh tools/audit_all.py tools/forensics_check.py core/health_monitor.py 2>&1 | grep -v "^total"
 
 echo ""
 echo "STEP 5: Log artifacts"
-ls -lh /mnt/c/mse_tg_bot/logs/*.json 2>/dev/null | head -10 || echo "No JSON logs yet"
+ls -lh logs/*.json 2>/dev/null | head -10 || echo "No JSON logs yet"
 
 echo ""
 echo "SUCCESS: Basic WSL environment verified"

@@ -6,8 +6,8 @@ param(
     [switch]$DryRun
 )
 
-$projectRoot = Split-Path -Parent $PSScriptRoot
-$nssmPath = Join-Path $PSScriptRoot "..\tools\nssm.exe"
+$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$nssmPath = Join-Path $PSScriptRoot "..\..\tools\nssm.exe"
 if (-not (Test-Path $nssmPath)) {
     Write-Host "ERROR: NSSM not found at $nssmPath"
     Write-Host "Download NSSM from https://nssm.cc/download and place nssm.exe in tools\ folder"

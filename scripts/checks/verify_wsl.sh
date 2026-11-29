@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-cd /mnt/c/mse_tg_bot
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." || exit 2
 
 echo "=== STEP 1: Environment ==="
 echo "CWD: $(pwd)"

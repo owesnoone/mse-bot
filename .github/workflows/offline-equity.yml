@@ -17,6 +17,22 @@ jobs:
           python-version: '3.12'
       - name: Verify source syntax
         run: python -m compileall -q .
+      - name: Parse shell launchers
+        shell: bash
+        run: |
+          for script in scripts/checks/*.sh scripts/launchers/*.sh; do
+            bash -n "$script" || exit 1
+          done
+      - name: Parse PowerShell launchers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem scripts -Filter '*.ps1' -Recurse) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+              if ($errors) { throw "$($script.FullName): $errors" }
+          }
       - name: Install service dependencies
         run: python -m pip install -r requirements.txt
       - name: Verify account checks and service entry points without network
@@ -26,6 +42,7 @@ jobs:
           import contextlib
           from datetime import datetime, timezone
           import io
+          import os
           import json
           from pathlib import Path
           import sys
@@ -60,7 +77,14 @@ jobs:
 
           from tools.check_account import main as check_account
           from tools.verify_startup import main as run_self_test
-          from tools.run_service import main as run_service
+          from core.account_snapshot import AccountSnapshot
+          from tools import config_integrity, run_service
+          from tools.msectl import LauncherConfig
+
+          if Path(LauncherConfig("launcher/launcher.ini").project_dir) != Path.cwd():
+              sys.exit("Launcher did not resolve the checkout")
+          if config_integrity.sanitize_config_for_hash({"api_secret": "fixture"})["api_secret"] != "<REDACTED>":
+              sys.exit("Config lock did not redact the secret")
 
           run_self_test()
           with tempfile.TemporaryDirectory() as directory:
@@ -77,11 +101,43 @@ jobs:
                       if check_account() != expected:
                           sys.exit("Unexpected account checker exit status")
 
-          with patch.object(sys, "argv", ["run_service", "--help"]), contextlib.redirect_stdout(io.StringIO()):
+          def run_probe(argv, expected):
+              with patch.object(sys, "argv", ["run_service", *argv]), contextlib.redirect_stdout(io.StringIO()):
+                  try:
+                      run_service.main()
+                  except SystemExit as error:
+                      if error.code != expected:
+                          raise AssertionError(f"Expected {expected}, got {error.code}") from error
+                  else:
+                      raise AssertionError("Probe did not exit")
+
+          run_probe(["--help"], 0)
+          with tempfile.TemporaryDirectory() as directory:
+              checkout = Path.cwd()
+              os.chdir(directory)
               try:
-                  run_service()
-              except SystemExit as error:
-                  if error.code != 0:
-                      raise
+                  Path("config.yaml").write_text("mode: OBSERVE\n", encoding="utf-8")
+                  with patch("account_manager.AccountManager") as accounts, patch("exchange_client.ExchangeClient") as client:
+                      accounts.return_value.get_active_accounts.return_value = ["fixture"]
+                      client.return_value.fetch_account_snapshot.return_value = AccountSnapshot(
+                          account_id="fixture", market="USD-M Futures", equity=1000.0,
+                          free_margin=900.0, positions=0, can_trade=True,
+                          ts_utc=datetime.now(timezone.utc), source="ACCOUNT_PROBE",
+                          profile="fixture", open_orders_count=0,
+                      )
+                      ok, _ = config_integrity.check_integrity(
+                          "config.yaml", "runtime/config.lock.json", "fixture",
+                          "configs/profiles", False, True, "PROBE",
+                      )
+                      if not ok:
+                          sys.exit("Could not create the fixture lock")
+                      run_probe(["--config", "config.yaml", "--lock_path", "runtime/config.lock.json",
+                                 "--profile", "fixture", "--account_probe",
+                                 "--snapshot-out", "runtime/snapshot.json"], 0)
+                      with patch.object(sys, "argv", ["check_account", "runtime/snapshot.json"]):
+                          if check_account() != 0:
+                              sys.exit("Exported snapshot did not pass the local checker")
+              finally:
+                  os.chdir(checkout)
           sys.exit(bool(blocked))
           PY

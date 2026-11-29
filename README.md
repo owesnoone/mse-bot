@@ -67,10 +67,11 @@ python -m tools.check_account /path/to/account-snapshot.json
 
 The result includes a JSON status and reason codes. Exit code **0** means the snapshot passed, **1** means the checks blocked, and **2** means invalid input. The checker requires a recent timezone-aware snapshot, confirmed trading permission, and zero positions and orders.
 
-The read-only account probe can save the exchange snapshot to an ignored local file:
+The read-only account probe can save the exchange snapshot to an ignored local file. Create a local config lock for the same profile and configuration before running the probe:
 
 ```sh
-python -m tools.run_service --config config.yaml --profile my-profile --account_probe --snapshot-out runtime/account_snapshot.json
+python -m tools.config_integrity --config config.yaml --profile my-profile --lock_path runtime/config.lock.json --update --verify
+python -m tools.run_service --config config.yaml --profile my-profile --lock_path runtime/config.lock.json --account_probe --snapshot-out runtime/account_snapshot.json
 python -m tools.check_account runtime/account_snapshot.json
 ```
 
@@ -115,6 +116,8 @@ mse-bot/
 ├── tests/                     # Unit and regression test suite
 └── docs/                      # Architecture, operations, and reference documentation
 ```
+
+Windows launchers are in `scripts/launchers/` and Windows service commands are in `scripts/service/`. Update shortcuts that point to the former root paths. The launcher resolves its default checkout path relative to `launcher/launcher.ini`.
 
 See the [Documentation Index](docs/README.md) for operational guides and technical references.
 

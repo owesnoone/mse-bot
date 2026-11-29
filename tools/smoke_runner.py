@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,22 +74,20 @@ def smoke_guard(config_path: str, profile: str, mock_snapshot_path: str | None =
         'payload': {'checks': {}, 'ok': False}
     })
 
-    # Optional mock snapshot
+    snapshot = None
     if mock_snapshot_path:
-        os.environ['MSE_MOCK_SNAPSHOT_PATH'] = mock_snapshot_path
-    else:
-        os.environ.pop('MSE_MOCK_SNAPSHOT_PATH', None)
+        try:
+            snapshot = json.loads(Path(mock_snapshot_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
 
-    # Build a minimal fake exchange_client with get_account_snapshot returning None (guard can use mock)
     class _DummyClient:
-        def __init__(self):
-            self.exchange = "mock_exchange"  # For self-test
-        
+        exchange = "mock_exchange"
+
         def get_account_snapshot(self, *_args, **_kwargs):
-            return None
-        
-        def fetch_account_snapshot(self, *_args, **_kwargs):
-            return None
+            return snapshot
+
+        fetch_account_snapshot = get_account_snapshot
 
     guard_result = run_live_lite_guard(
         resolved_config=resolved_config,

@@ -2,7 +2,7 @@
 
 **Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay.**
 
-`Python 3.9+` · `CCXT` · `Pydantic` · `Pandas` · `Telegram Notifications`
+`Python 3.12` · `CCXT` · `Pydantic` · `Pandas` · `Telegram Notifications`
 
 [Architecture](#architecture) · [Quick Start](#quick-start) · [Verification](#verification) · [Project Structure](#project-structure)
 
@@ -10,7 +10,7 @@
 
 ## Overview
 
-MSE Bot separates market data ingestion, equity state resolution, pre-trade safety gating, risk compression, and replay evaluation into independent Python modules. Before any execution loop starts, the startup guard validates account snapshot freshness, configuration integrity, and equity fallback rules, recording every decision to a structured CSV event journal.
+MSE Bot separates market data ingestion, equity state resolution, pre-trade safety gating, risk compression, and replay evaluation into independent Python modules. The LIVE-lite startup guard checks account freshness, ordinary and conditional orders, and configuration before the service starts execution. Guard decisions are recorded in a structured CSV event journal.
 
 ## Architecture
 
@@ -43,8 +43,11 @@ flowchart TD
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m tools.run_service --help
 ```
+
+On Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
 
 ### 2. Configure
 
@@ -54,32 +57,24 @@ Copy the sample configuration and add your exchange and notification settings lo
 cp config.example.yaml config.yaml
 ```
 
-### 3. Run startup verification and unit tests
+### 3. Check an account snapshot
 
-The startup verifier and offline regression suite run with Python's standard library and require no network access or exchange keys:
+Check a local JSON snapshot without calling the exchange:
 
 ```sh
-python3 -m tools.verify_startup
-python3 -m unittest \
-  tests.test_equity_manager \
-  tests.test_edge_decay_full \
-  tests.test_guard_exchange_client_selftest \
-  tests.test_ledger \
-  tests.test_no_open_blocked \
-  tests.test_risk_compression \
-  tests.test_shadow_discovery \
-  tests.test_shadow_merge \
-  tests.test_typing_utils -v
+python -m tools.check_account /path/to/account-snapshot.json
 ```
 
-Expected startup verification output:
+The result includes a JSON status and reason codes. Exit code **0** means the snapshot passed, **1** means the checks blocked, and **2** means invalid input. The checker requires a recent timezone-aware snapshot, confirmed trading permission, and zero positions and orders.
 
-```text
-MSE Bot | Startup Guard & Equity Verification
-LIVE_LITE_GUARD_OK     fresh account snapshot accepted
-LIVE_LITE_GUARD_FAIL   ACCOUNT_SNAPSHOT_FAILED | SNAPSHOT_REQUIRED
-EQUITY_UPDATE          FALLBACK
+The read-only account probe can save the exchange snapshot to an ignored local file:
+
+```sh
+python -m tools.run_service --config config.yaml --profile my-profile --account_probe --snapshot-out runtime/account_snapshot.json
+python -m tools.check_account runtime/account_snapshot.json
 ```
+
+Run `python -m tools.verify_startup` for the isolated startup regression on generated data.
 
 ## Verification
 
@@ -91,7 +86,7 @@ EQUITY_UPDATE          FALLBACK
 | Shadow pipeline | Shadow discovery, evaluation, and policy merge workflows |
 | Source integrity | AST syntax verification across all tracked Python modules in CI |
 
-Automated checks run on every push and pull request in [CI](.github/workflows/offline-equity.yml) with network access blocked.
+[CI](.github/workflows/offline-equity.yml) installs the pinned dependencies and verifies startup and account checks on Windows and Ubuntu with network access blocked during tests. The [release review](https://github.com/owesnoone/mse-bot/issues/2) tracks live integration and historical distribution.
 
 ## Project Structure
 

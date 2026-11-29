@@ -172,7 +172,7 @@ def check_account(cfg: Dict[str, Any], account_mgr: account_manager.AccountManag
             details['time_sync'] = f'WARN: {str(e)}'
 
         # Fetch account snapshot - MUST succeed
-        snapshot = client.get_account_snapshot()
+        snapshot = client.get_account_snapshot("PRE_LIVE_CHECK")
         if not snapshot:
             reasons.append("ACCOUNT_SNAPSHOT_FAIL")
         else:
@@ -186,11 +186,13 @@ def check_account(cfg: Dict[str, Any], account_mgr: account_manager.AccountManag
             open_orders_count = snapshot.get('open_orders_count', 0)
             if positions_count > 0:
                 reasons.append(f"ACCOUNT_POSITIONS_OPEN count={positions_count}")
-            if open_orders_count > 0:
+            if open_orders_count is None:
+                reasons.append("ACCOUNT_ORDERS_UNKNOWN")
+            elif open_orders_count > 0:
                 reasons.append(f"ACCOUNT_ORDERS_OPEN count={open_orders_count}")
             # For LIVE-lite, ensure clean state
             if cfg.get('execution', {}).get('live_lite', False):
-                if positions_count > 0 or open_orders_count > 0:
+                if positions_count > 0 or open_orders_count != 0:
                     reasons.append("ACCOUNT_NOT_CLEAN_FOR_LIVE_LITE")
 
     except Exception as e:

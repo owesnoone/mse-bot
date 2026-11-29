@@ -1,12 +1,15 @@
+from __future__ import annotations
+
 import ccxt
 import os
 import json
+import math
 import requests
 from typing import Dict, List, Any, Optional
 from datetime import datetime, timezone
 from utils.api_resolver import ApiResolveReason
 from core.account_snapshot import AccountSnapshot
-from core.typing_utils import to_float, to_int, to_bool, NumericParseError
+from core.typing_utils import to_float, to_bool
 
 class ExchangeClient:
     def __init__(self, account_id: str, account_config: Dict[str, Any], skip_validation: bool = False):
@@ -256,66 +259,53 @@ class ExchangeClient:
             print(f"ExchangeClient {self.account_id}: fetch_funding failed {e}")
             return []
 
+    def _read_account_snapshot(self, source, profile):
+        account_info = self._fapi_private_get("account")
+        positions = account_info.get("positions")
+        if not isinstance(positions, list):
+            raise ValueError("Exchange returned no position inventory")
+        amounts = [to_float(position.get("positionAmt"), "positionAmt") for position in positions]
+        if any(amount is None or not math.isfinite(amount) for amount in amounts):
+            raise ValueError("Exchange returned an invalid position amount")
+        open_orders_count = None
+        if source in {"LIVE_LITE_GUARD", "ACCOUNT_PROBE", "ZERO_STATE_CHECK", "PRE_LIVE_CHECK"}:
+            try:
+                active = self._fapi_private_get("openOrders", api="fapiPrivate")
+                conditional = self._fapi_private_get("openAlgoOrders", api="fapiPrivate")
+                if isinstance(active, list) and isinstance(conditional, list):
+                    open_orders_count = len(active) + len(conditional)
+            except Exception:
+                # The account snapshot remains available, but the guard blocks on unknown orders.
+                pass
+        return AccountSnapshot(
+            account_id=self.account_id,
+            market="USD-M Futures",
+            equity=to_float(account_info.get("totalWalletBalance"), "equity", default=0.0) or 0.0,
+            free_margin=to_float(account_info.get("availableBalance"), "free_margin", default=0.0) or 0.0,
+            positions=sum(amount != 0 for amount in amounts),
+            can_trade=to_bool(account_info.get("canTrade"), "can_trade", default=False),
+            ts_utc=datetime.now(timezone.utc),
+            source=source,
+            profile=profile,
+            open_orders_count=open_orders_count,
+        )
+
     def fetch_account_snapshot(self, source: str, profile: str | None = None) -> AccountSnapshot | None:
-        """Fetch account snapshot from Binance /fapi/v2/account."""
+        """Fetch the USD-M account snapshot, retrying once after a clock error."""
         if not self.has_api or not self.client:
             return None
         try:
-            # Fetch account info
-            account_info = self._fapi_private_get("account")
-            positions = account_info.get('positions', [])
-            try:
-                positions_count = sum(1 for p in positions if abs(to_float(p.get('positionAmt', 0), 'positionAmt', default=0.0)) > 0)
-            except NumericParseError:
-                positions_count = 0
-            # Try to fetch open orders count if supported
-            open_orders_count = 0
-            try:
-                open_orders = self.client.fetch_open_orders()
-                open_orders_count = len(open_orders) if isinstance(open_orders, list) else 0
-            except Exception:
-                open_orders_count = 0
-
-            return AccountSnapshot(
-                account_id=self.account_id,
-                market="USD-M Futures",
-                equity=to_float(account_info.get('totalWalletBalance', 0), 'equity', default=0.0) or 0.0,
-                free_margin=to_float(account_info.get('availableBalance', 0), 'free_margin', default=0.0) or 0.0,
-                positions=positions_count,
-                can_trade=to_bool(account_info.get('canTrade', False), 'can_trade', default=False),
-                ts_utc=datetime.now(timezone.utc),
-                source=source,
-                profile=profile
-            )
-        except Exception as e:
-            error_msg = str(e)
-            if ("-1021" in error_msg or "Invalid timestamp" in error_msg or "timestamp" in error_msg.lower()) and not hasattr(self, '_retry_1021_done'):
-                # Clock skew, sync time and retry once
-                print(f"ExchangeClient {self.account_id}: -1021 detected, syncing time and retrying")
-                self.sync_time_offset()
-                self._retry_1021_done = True
+            return self._read_account_snapshot(source, profile)
+        except Exception as error:
+            message = str(error)
+            if "-1021" in message or "timestamp" in message.lower():
                 try:
-                    account_info = self._fapi_private_get("account")
-                    positions = account_info.get('positions', [])
-                    try:
-                        positions_count = sum(1 for p in positions if abs(to_float(p.get('positionAmt', 0), 'positionAmt', default=0.0)) > 0)
-                    except NumericParseError:
-                        positions_count = 0
-                    return AccountSnapshot(
-                        account_id=self.account_id,
-                        market="USD-M Futures",
-                        equity=to_float(account_info.get('totalWalletBalance', 0), 'equity', default=0.0) or 0.0,
-                        free_margin=to_float(account_info.get('availableBalance', 0), 'free_margin', default=0.0) or 0.0,
-                        positions=positions_count,
-                        can_trade=to_bool(account_info.get('canTrade', False), 'can_trade', default=False),
-                        ts_utc=datetime.now(timezone.utc),
-                        source=source,
-                        profile=profile
-                    )
-                except Exception as e2:
-                    print(f"ExchangeClient {self.account_id}: fetch_account_snapshot still failed after time sync {e2}")
+                    self.sync_time_offset()
+                    return self._read_account_snapshot(source, profile)
+                except Exception as retry_error:
+                    print(f"ExchangeClient {self.account_id}: fetch_account_snapshot retry failed: {retry_error}")
             else:
-                print(f"ExchangeClient {self.account_id}: fetch_account_snapshot failed {e}")
+                print(f"ExchangeClient {self.account_id}: fetch_account_snapshot failed: {error}")
             return None
 
     def get_account_snapshot(self, source: str = 'RUN_SERVICE', profile: str | None = None) -> Dict[str, Any] | None:
@@ -329,7 +319,7 @@ class ExchangeClient:
             'equity': snap.equity,
             'free_margin': snap.free_margin,
             'positions_count': snap.positions,
-            'open_orders_count': 0,  # best-effort; fetch_open_orders not always available
+            'open_orders_count': snap.open_orders_count,
             'can_trade': snap.can_trade,
             'ts_utc': snap.ts_utc.isoformat(),
             'source': snap.source,

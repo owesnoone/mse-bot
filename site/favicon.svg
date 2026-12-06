@@ -1,5 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0d1e1b"/><stop offset="100%" stop-color="#060d0c"/></linearGradient></defs>
-  <rect width="64" height="64" rx="15" fill="url(#g)"/>
-  <path d="M12 40 Q22 18 32 32 T52 20" fill="none" stroke="#34d399" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#0d1116"/>
+  <rect x="24" y="28" width="15" height="67" fill="#f1f2f4"/>
+  <rect x="24" y="28" width="36" height="13" fill="#f1f2f4"/>
+  <rect x="24" y="55" width="38" height="12" fill="#f1f2f4"/>
+  <rect x="24" y="82" width="40" height="13" fill="#f1f2f4"/>
+  <rect x="52" y="34" width="14" height="27" fill="#f1f2f4"/>
+  <rect x="55" y="61" width="14" height="28" fill="#f1f2f4"/>
+  <rect x="78" y="59" width="20" height="8" fill="#baa58c"/>
+  <rect x="78" y="73" width="20" height="8" fill="#baa58c"/>
+  <rect x="78" y="87" width="20" height="8" fill="#baa58c"/>
 </svg>

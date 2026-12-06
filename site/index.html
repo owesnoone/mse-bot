@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <meta name="description" content="Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="MSE Bot — Futures Execution Runtime" />
+  <meta property="og:description" content="Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay." />
+  <meta property="og:url" content="https://owesnoone.github.io/mse-bot/" />
+  <meta property="og:image" content="https://owesnoone.github.io/mse-bot/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="MSE Bot — Futures Execution Runtime" />
+  <meta name="twitter:description" content="Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay." />
+  <meta name="twitter:image" content="https://owesnoone.github.io/mse-bot/og-card.png" />
+  <title>MSE Bot — Futures Execution Runtime</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="512x512" href="./apple-touch-icon.png" />
+  <style>
+    :root {
+      --bg:#f5f5f7; --surface:#ffffff; --fg:#1d1d1f; --muted:#6e6e73;
+      --line:rgba(0,0,0,.08); --accent:#10b981;
+      font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",sans-serif;
+    }
+    :root[data-theme="dark"] {
+      --bg:#090c12; --surface:#121722; --fg:#f5f7fb; --muted:#97a1b5;
+      --line:rgba(255,255,255,.09);
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--fg); -webkit-font-smoothing:antialiased; transition:background .2s,color .2s; }
+    .wrap { max-width:1040px; margin:0 auto; padding:24px clamp(16px,4vw,36px) 64px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:18px; border-bottom:1px solid var(--line); }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:700; font-size:1.05rem; letter-spacing:-.02em; }
+    .brand img { width:36px; height:36px; border-radius:9px; box-shadow:0 4px 14px rgba(0,0,0,.22); }
+    .actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .btn { appearance:none; border:1px solid var(--line); background:var(--surface); color:var(--fg); padding:8px 14px; border-radius:999px; font:inherit; font-size:.86rem; font-weight:600; text-decoration:none; cursor:pointer; }
+    .btn.primary { background:var(--accent); color:#fff; border-color:transparent; }
+    .hero { margin-top:28px; display:grid; gap:20px; }
+    .badge { display:inline-block; width:fit-content; font-size:.74rem; font-weight:650; letter-spacing:.04em; text-transform:uppercase; padding:4px 10px; border-radius:999px; background:color-mix(in srgb,var(--accent) 14%,transparent); color:var(--accent); }
+    h1 { margin:0; font-size:clamp(2rem,4.5vw,3.1rem); line-height:1.08; letter-spacing:-.04em; }
+    .lead { margin:0; font-size:1.08rem; line-height:1.55; color:var(--muted); max-width:740px; }
+    .cover { border-radius:20px; overflow:hidden; border:1px solid var(--line); box-shadow:0 18px 50px rgba(0,0,0,.18); background:#090c12; }
+    .cover img { display:block; width:100%; height:auto; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:20px; }
+    .kpi { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:16px; }
+    .kpi strong { display:block; font-size:1.45rem; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+    .kpi span { display:block; margin-top:4px; font-size:.82rem; color:var(--muted); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin-top:24px; }
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:20px; }
+    .card h3 { margin:0 0 8px; font-size:1rem; letter-spacing:-.02em; }
+    .card p { margin:0; font-size:.9rem; line-height:1.55; color:var(--muted); }
+    .preview { margin:24px 0 0; border-radius:18px; overflow:hidden; border:1px solid var(--line); }
+    .preview img { display:block; width:100%; height:auto; }
+    footer { margin-top:40px; padding-top:18px; border-top:1px solid var(--line); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:.82rem; color:var(--muted); }
+    footer a { color:var(--accent); text-decoration:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand"><img src="./apple-touch-icon.png" alt="MSE Bot — Futures Execution Runtime icon" /><span>MSE Bot — Futures Execution Runtime</span></div>
+      <div class="actions">
+        <button class="btn" id="themeBtn" type="button">Theme</button>
+        <a class="btn primary" href="https://github.com/owesnoone/mse-bot" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+    <main class="hero">
+      <span class="badge">Python 3.12 · Quant Execution Runtime</span>
+      <h1>MSE Bot — Futures Execution Runtime</h1>
+      <p class="lead">Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay.</p>
+      <div class="cover"><img src="./og-card.png" alt="MSE Bot — Futures Execution Runtime visual cover" /></div>
+      <section class="kpis"><div class="kpi"><strong>Python 3.12 · CCXT</strong><span>Stack</span></div><div class="kpi"><strong>LIVE-lite Guard</strong><span>Safety</span></div><div class="kpi"><strong>Immutable Ledger</strong><span>Accounting</span></div><div class="kpi"><strong>Deterministic Replay</strong><span>Validation</span></div></section>
+      <section class="grid"><article class="card"><h3>Core Engine & Equity Guard</h3><p>Separates market ingestion, equity state resolution, pre-trade safety gating, risk compression, and edge-decay checks.</p></article><article class="card"><h3>Risk Policy Matrix</h3><p>Enforces bounded capital rules, startup freshness checks, and structured CSV event journaling before execution.</p></article><article class="card"><h3>Deterministic Replay & Shadow</h3><p>Reproducible historical replay packs and shadow evaluation windows validate changes without risking live capital.</p></article><article class="card"><h3>Telegram Operator Alerts</h3><p>Structured incident and status notifications keep runtime health transparent in real time.</p></article></section>
+      
+    </main>
+    <footer>
+      <span>Hosted on GitHub Pages · owesnoone</span>
+      <span><a href="https://owesnoone.github.io/TradeChart/">TradeChart</a> · <a href="https://owesnoone.github.io/Academy/">Academy</a> · <a href="https://owesnoone.github.io/mse-bot/">MSE Bot</a> · <a href="https://owesnoone.github.io/mse-apex/">MSE APEX</a> · <a href="https://owesnoone.github.io/AcademicPortfolio/">Portfolio</a></span>
+    </footer>
+  </div>
+  <script>
+    const root=document.documentElement,btn=document.getElementById('themeBtn');
+    const saved=localStorage.getItem('owesnoone.pages.theme');
+    if(saved==='dark'||saved==='light')root.dataset.theme=saved;
+    const sync=()=>{btn.textContent=root.dataset.theme==='dark'?'☀ Light':'☾ Dark';};
+    sync();
+    btn.addEventListener('click',()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';localStorage.setItem('owesnoone.pages.theme',root.dataset.theme);sync();});
+  </script>
+</body>
+</html>

@@ -34,9 +34,10 @@ jobs:
           for asset in ['site/apple-touch-icon.png', 'site/og-card.png', 'docs/branding/mse-bot-logo-bw.png']:
               assert (root / asset).is_file() and (root / asset).stat().st_size > 1024, f'Missing {asset}'
           assert not (root / 'wrangler.toml').exists()
+          forbidden = '|'.join(['action-hosting-' + 'deploy', 'cloudflare/' + 'pages-action', 'wrangler\\s+pages\\s+' + 'deploy'])
           for wf in (root / '.github/workflows').glob('*.yml'):
               txt = wf.read_text(encoding='utf-8')
-              assert not re.search(r'action-hosting-deploy|cloudflare/pages-action|wrangler\s+pages\s+deploy', txt, re.I), wf.name
+              assert not re.search(forbidden, txt, re.I), wf.name
           print('MSE Bot GitHub Pages-only isolation & monochrome branding verified.')
           PY
       - name: Configure GitHub Pages

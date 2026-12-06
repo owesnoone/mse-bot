@@ -1,16 +1,25 @@
-# MSE Bot
-
-**Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay.**
-
-`Python 3.12` · `CCXT` · `Pydantic` · `Pandas` · `Telegram Notifications`
-
-[Architecture](#architecture) · [Quick Start](#quick-start) · [Verification](#verification) · [Project Structure](#project-structure)
+<div align="center">
+  <img src="docs/branding/mse-bot-logo-bw.png" width="144" alt="MSE Bot monochrome MB monogram">
+  <h1>MSE Bot</h1>
+  <p><strong>Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay</strong></p>
+  <p><code>Python 3.12</code> · <code>CCXT</code> · <code>Pydantic</code> · <code>Pandas</code> · <code>Telegram Notifications</code></p>
+  <p><a href="https://owesnoone.github.io/mse-bot/">Live Page ↗</a> · <a href="#architecture">Architecture</a> · <a href="#quick-start">Quick Start</a> · <a href="#verification">Verification</a> · <a href="#project-structure">Project Structure</a></p>
+</div>
 
 ---
 
-## Overview
+MSE Bot separates market data ingestion, equity state resolution, pre-trade safety gating, risk compression, and replay evaluation into independent Python modules. The LIVE-lite startup guard checks account freshness, ordinary and conditional orders, and configuration integrity before the service starts execution. Guard decisions are recorded in a structured CSV event journal.
 
-MSE Bot separates market data ingestion, equity state resolution, pre-trade safety gating, risk compression, and replay evaluation into independent Python modules. The LIVE-lite startup guard checks account freshness, ordinary and conditional orders, and configuration before the service starts execution. Guard decisions are recorded in a structured CSV event journal.
+![MSE Bot visual cover — Modular Python USD-M Futures Runtime](site/og-card.png)
+
+## Key Capabilities
+
+| Area | Architecture |
+| --- | --- |
+| **Equity & Fallback Manager** | Resolves live account snapshots, handles stale-data fallback to the equity curve, blocks on missing snapshots, and rejects future timestamps. |
+| **LIVE-Lite Pre-Trade Safety Guard** | Runs exchange client self-tests, config lock integrity checks (`config.lock.json`), and fail-closed startup gating before placing orders. |
+| **Risk Policy Matrix & Ledger** | Enforces risk compression, no-open blocking, edge-decay controls, and immutable accounting invariants across fills. |
+| **Deterministic Replay & Shadow** | Replays cached BTC/USDT OHLCV windows offline with zero exchange access and runs shadow discovery/evaluation pipelines. |
 
 ## Architecture
 
@@ -89,13 +98,13 @@ Read the decisions, equity curve, and audit verdict in the output directory. The
 
 ## Verification
 
-| Check | Coverage |
-| --- | --- |
-| Equity manager | Fresh snapshots, stale fallback to equity curve, missing snapshot gating, and future-timestamp rejection |
-| Startup safety guard | Exchange client self-test, snapshot freshness validation, and fail-closed startup blocking |
-| Ledger & risk controls | Ledger accounting invariants, risk compression, no-open blocking, and edge-decay logic |
-| Shadow pipeline | Shadow discovery, evaluation, and policy merge workflows |
-| Source integrity | AST syntax verification across all tracked Python modules in CI |
+| Check | Coverage | Workflow |
+| --- | --- | --- |
+| Equity manager | Fresh snapshots, stale fallback to equity curve, missing snapshot gating, and future-timestamp rejection | [offline-equity.yml](.github/workflows/offline-equity.yml) |
+| Startup safety guard | Exchange client self-test, snapshot freshness validation, and fail-closed startup blocking | [offline-equity.yml](.github/workflows/offline-equity.yml) |
+| Ledger & risk controls | Ledger accounting invariants, risk compression, no-open blocking, and edge-decay logic | [offline-equity.yml](.github/workflows/offline-equity.yml) |
+| Shadow pipeline | Shadow discovery, evaluation, and policy merge workflows | [offline-equity.yml](.github/workflows/offline-equity.yml) |
+| Hosting isolation & AST | GitHub Pages-only enforcement (`owesnoone.github.io`), branding integrity, and Python AST verification | [github-pages.yml](.github/workflows/github-pages.yml) |
 
 [CI](.github/workflows/offline-equity.yml) installs the pinned dependencies and verifies startup and account checks on Windows and Ubuntu with network access blocked during tests. The [release review](https://github.com/owesnoone/mse-bot/issues/2) tracks live integration and historical distribution.
 
@@ -123,8 +132,9 @@ mse-bot/
 │   ├── launchers/             # Runtime launcher scripts
 │   ├── service/               # Windows service install/start/stop scripts
 │   └── checks/                # Local verification and acceptance helpers
+├── site/                      # GitHub Pages showcase (https://owesnoone.github.io/mse-bot/)
 ├── tests/                     # Unit and regression test suite
-└── docs/                      # Architecture, operations, and reference documentation
+└── docs/                      # Architecture, branding, operations, and reference documentation
 ```
 
 Windows launchers are in `scripts/launchers/` and Windows service commands are in `scripts/service/`. Update shortcuts that point to the former root paths. The launcher resolves its default checkout path relative to `launcher/launcher.ini`.

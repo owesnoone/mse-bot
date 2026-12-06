@@ -15,6 +15,7 @@
   <meta name="twitter:description" content="Modular Python USD-M futures trading runtime with equity safety guards, risk policy matrix, shadow evaluation, and deterministic replay." />
   <meta name="twitter:image" content="https://owesnoone.github.io/mse-bot/og-card.png" />
   <title>MSE Bot — Futures Execution Runtime</title>
+  <link rel="icon" href="./apple-touch-icon.png" type="image/png" sizes="512x512" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="512x512" href="./apple-touch-icon.png" />
   <style>
@@ -86,6 +87,7 @@
     const sync=()=>{btn.textContent=root.dataset.theme==='dark'?'☀ Light':'☾ Dark';};
     sync();
     btn.addEventListener('click',()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';localStorage.setItem('owesnoone.pages.theme',root.dataset.theme);sync();});
+    if(location.protocol!=='https:'||location.hostname.toLowerCase()!=='owesnoone.github.io'){document.body.innerHTML='<main style="min-height:100dvh;display:grid;place-items:center;padding:24px;text-align:center"><div><h1>GitHub Pages Only</h1><p>This site runs exclusively at https://owesnoone.github.io/mse-bot/</p></div></main>';}
   </script>
 </body>
 </html>

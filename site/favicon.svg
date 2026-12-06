@@ -1,12 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#0d1116"/>
-  <rect x="24" y="28" width="15" height="67" fill="#f1f2f4"/>
-  <rect x="24" y="28" width="36" height="13" fill="#f1f2f4"/>
-  <rect x="24" y="55" width="38" height="12" fill="#f1f2f4"/>
-  <rect x="24" y="82" width="40" height="13" fill="#f1f2f4"/>
-  <rect x="52" y="34" width="14" height="27" fill="#f1f2f4"/>
-  <rect x="55" y="61" width="14" height="28" fill="#f1f2f4"/>
-  <rect x="78" y="59" width="20" height="8" fill="#baa58c"/>
-  <rect x="78" y="73" width="20" height="8" fill="#baa58c"/>
-  <rect x="78" y="87" width="20" height="8" fill="#baa58c"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MSE Bot MB monochrome monogram">
+  <rect width="64" height="64" rx="14" fill="#000000"/>
+  <path fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="miter" d="M10 48V16l11 16 11-16v32"/>
+  <path fill="none" stroke="#ffffff" stroke-width="4.5" d="M36 16h12a7 7 0 0 1 0 14H36m0 0h13a8 8 0 0 1 0 16H36V16"/>
 </svg>

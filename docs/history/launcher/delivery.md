@@ -323,8 +323,6 @@ c:\mse_tg_bot\
 
 ## 🚀 Deployment Instructions
 
-For **Copilot to give users**:
-
 ### Users: Download & Setup (5 min)
 
 1. **Copy files** (or git pull if already synced)

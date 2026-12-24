@@ -472,5 +472,4 @@ System validates history:
 ---
 
 *Delivered: 2025-12-29T13:15:00Z*
-*By: GitHub Copilot (Claude Haiku 4.5)*
 *MSE Integrity Suite v1.0*
